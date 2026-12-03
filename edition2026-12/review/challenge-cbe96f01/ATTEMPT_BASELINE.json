@@ -1,0 +1,11 @@
+{
+  "challenge_id": "challenge-cbe96f01",
+  "track": "review",
+  "title": "引用与事实核验",
+  "edition": "2026-12",
+  "version": "v1",
+  "historical_best_score": 66.6667,
+  "historical_best_attempt": 101280,
+  "historical_best_date": "2026-11-23",
+  "note": "第5期 B2 低分原题改造版：以历史最高分包为基线，逐题诊断失分点，按本期题面与组织方修订定制工作流，新增本题专属可运行脚本并本地实测。"
+}
