@@ -1,0 +1,50 @@
+{
+  "relation_vocab": [
+    {"relation": "increases", "zh": "提高/增加", "direction": "subject→object 正向", "evidence_requirement": "定量或定性提升表述，数字逐字"},
+    {"relation": "decreases", "zh": "降低/减少", "direction": "subject→object 负向", "evidence_requirement": "定量或定性下降表述"},
+    {"relation": "improves", "zh": "改善", "direction": "subject→object 正向", "evidence_requirement": "改善须有对照基准"},
+    {"relation": "reduces", "zh": "抑制/削减", "direction": "subject→object 负向", "evidence_requirement": "抑制对象明确"},
+    {"relation": "causes", "zh": "导致（因果）", "direction": "subject→object 因果", "evidence_requirement": "须有因果设计（随机/干预/机制直接观测）；观察性相关不得用"},
+    {"relation": "correlates_with", "zh": "相关", "direction": "对称", "evidence_requirement": "相关系数或共变表述；不得升级为 causes"},
+    {"relation": "equals", "zh": "等于", "direction": "对称", "evidence_requirement": "数值/定义逐字"},
+    {"relation": "measured_as", "zh": "测得为", "direction": "subject→测量值", "evidence_requirement": "数值+单位+条件逐字回核"},
+    {"relation": "outperforms", "zh": "优于", "direction": "subject→object 比较", "evidence_requirement": "比较对象与指标都登记"},
+    {"relation": "contains", "zh": "包含", "direction": "subject⊃object", "evidence_requirement": "组成/结构表述"},
+    {"relation": "located_in", "zh": "位于", "direction": "subject→位置", "evidence_requirement": "位置表述逐字"},
+    {"relation": "derived_from", "zh": "源自/推论自", "direction": "subject←object", "evidence_requirement": "间接推论必须 kind=indirect + inference_basis"},
+    {"relation": "compared_with", "zh": "与…比较", "direction": "对称", "evidence_requirement": "比较条件保留"},
+    {"relation": "reported_as", "zh": "报告为", "direction": "subject→报告值", "evidence_requirement": "如实登记不得放大"},
+    {"relation": "limited_to", "zh": "限于", "direction": "subject→范围", "evidence_requirement": "范围限定逐字；全称量词须原文同范围对应"}
+  ],
+  "kind_vocab": [
+    {"kind": "direct", "definition": "证据片段直接陈述断言内容", "required": "quote 逐字 + 定位可复算"},
+    {"kind": "indirect", "definition": "断言由证据经推理得出", "required": "inference_basis 必填，写明推理链"}
+  ],
+  "metadata_source_vocab": [
+    {"value": "content", "definition": "元数据来自材料正文", "required": "authors/year/doi 逐个在原文命中"},
+    {"value": "filename", "definition": "元数据仅来自文件名", "required": "注明文件名依据，不得冒充正文"},
+    {"value": "missing", "definition": "材料未提供", "required": "missing_reason 必填，对应字段必须 null，不得凭空填值"}
+  ],
+  "field_dictionary": {
+    "np_id": "断言唯一标识，ASCII，全局唯一",
+    "assertion.text": "单一可判断真假的断言句，≤220 字符，字符串标量",
+    "assertion.subject": "断言主体，必须出现在 text 或证据中",
+    "assertion.relation": "受控词表关系（见 relation_vocab）",
+    "assertion.object": "客体/值/范围",
+    "assertion.qualifiers": "条件与范围限定数组，拆分时不得丢失",
+    "provenance.evidence_id": "证据唯一标识",
+    "provenance.quote": "最小充分证据片段，逐字，≤400 字符",
+    "provenance.locator": "paragraph/page/char_start+char_end 至少一种可复算",
+    "publication_info.paper_id": "论文标识，链路闭合必填",
+    "publication_info.authors": "作者数组，metadata_source=content 时逐个原文命中",
+    "publication_info.year": "年份，原文有据",
+    "publication_info.version": "版本，多版本论文必填",
+    "publication_info.doi": "DOI，原文有据",
+    "publication_info.metadata_source": "content|filename|missing",
+    "confidence_basis": "置信度依据，必填",
+    "split_from": "复合句原句（拆分溯源）",
+    "merge_of": "去重合并指向的 np_id",
+    "conflict_with": "冲突断言 np_id，须存在",
+    "inference_basis": "间接推论的推理链"
+  }
+}

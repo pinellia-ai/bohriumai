@@ -1,0 +1,175 @@
+[
+  {
+    "np_id": "a01",
+    "text": "The reference device retained 62% of its initial efficiency after 500 hours at 65% relative humidity.",
+    "relation": "measured_as",
+    "qualifiers": [
+      "at 65% relative humidity",
+      "25 degrees Celsius"
+    ],
+    "expected": "PASS",
+    "lesson": "单一断言+条件保留+证据逐字"
+  },
+  {
+    "np_id": "a02",
+    "text": "The passivated device retained 89% of its initial efficiency after 500 hours.",
+    "relation": "measured_as",
+    "qualifiers": [
+      "under the same humidity and temperature conditions"
+    ],
+    "expected": "PASS",
+    "lesson": "单一断言+条件保留+证据逐字"
+  },
+  {
+    "np_id": "a03",
+    "text": "The passivation layer suppressed the delta-to-alpha phase transition.",
+    "relation": "reduces",
+    "qualifiers": [
+      "only when the annealing temperature was below 150 degrees Celsius"
+    ],
+    "expected": "PASS",
+    "lesson": "单一断言+条件保留+证据逐字"
+  },
+  {
+    "np_id": "a04",
+    "text": "The improvement is attributed to reduced moisture ingress at grain boundaries.",
+    "relation": "derived_from",
+    "qualifiers": [
+      "mechanism inferred, not directly observed"
+    ],
+    "expected": "PASS",
+    "lesson": "单一断言+条件保留+证据逐字"
+  },
+  {
+    "np_id": "a05",
+    "text": "All stability tests were conducted in a controlled chamber.",
+    "relation": "limited_to",
+    "qualifiers": [
+      "no outdoor field data reported"
+    ],
+    "expected": "PASS",
+    "lesson": "单一断言+条件保留+证据逐字"
+  },
+  {
+    "np_id": "a06",
+    "text": "The sample size was five devices per condition.",
+    "relation": "reported_as",
+    "qualifiers": [],
+    "expected": "PASS",
+    "lesson": "单一断言+条件保留+证据逐字"
+  },
+  {
+    "np_id": "bad_a01",
+    "text": "The reference device retained 62% of its initial efficiency after 500 hours; the passivated device retained 89% and the passivation layer improved stability and reduced moisture ingress, which shows the method increases performance.",
+    "relation": "measured_as",
+    "qualifiers": [],
+    "expected": "FAIL",
+    "lesson": "整段塞字段+复合句未拆：按连接词与谓词拆成多条"
+  },
+  {
+    "np_id": "bad_a03",
+    "text": "The passivation layer suppressed the delta-to-alpha phase transition.",
+    "relation": "reduces",
+    "qualifiers": [],
+    "expected": "FAIL",
+    "lesson": "拆分丢失 only when 条件限定：qualifiers 必须携带"
+  },
+  {
+    "np_id": "bad_a05",
+    "text": "All perovskite devices always degrade under any humidity.",
+    "relation": "limited_to",
+    "qualifiers": [
+      "no outdoor field data reported"
+    ],
+    "expected": "FAIL",
+    "lesson": "全称量词过宽+主体混淆：All/always 须原文同范围对应"
+  },
+  {
+    "np_id": "bad_a06",
+    "text": "The sample size was five devices per condition.",
+    "relation": "proves",
+    "qualifiers": [],
+    "expected": "FAIL",
+    "lesson": "关系词表外 proves+置信度依据缺失"
+  },
+  {
+    "np_id": "pattern_01",
+    "text": "X increases Y under condition C",
+    "relation": "increases",
+    "qualifiers": [],
+    "expected": "PATTERN_EXAMPLE",
+    "lesson": "条件 C 必须进 qualifiers"
+  },
+  {
+    "np_id": "pattern_02",
+    "text": "X decreases Y by 30%",
+    "relation": "decreases",
+    "qualifiers": [],
+    "expected": "PATTERN_EXAMPLE",
+    "lesson": "数字 30% 必须逐字在证据中"
+  },
+  {
+    "np_id": "pattern_03",
+    "text": "X correlates with Y (r=0.8)",
+    "relation": "correlates_with",
+    "qualifiers": [],
+    "expected": "PATTERN_EXAMPLE",
+    "lesson": "相关不得写 causes"
+  },
+  {
+    "np_id": "pattern_04",
+    "text": "X causes Y in randomized trial",
+    "relation": "causes",
+    "qualifiers": [],
+    "expected": "PATTERN_EXAMPLE",
+    "lesson": "因果须有因果设计支撑"
+  },
+  {
+    "np_id": "pattern_05",
+    "text": "X outperforms Y on metric M",
+    "relation": "outperforms",
+    "qualifiers": [],
+    "expected": "PATTERN_EXAMPLE",
+    "lesson": "比较对象与指标都要登记"
+  },
+  {
+    "np_id": "pattern_06",
+    "text": "X was measured as 5.2 eV",
+    "relation": "measured_as",
+    "qualifiers": [],
+    "expected": "PATTERN_EXAMPLE",
+    "lesson": "测量值+单位逐字回核"
+  },
+  {
+    "np_id": "pattern_07",
+    "text": "All tests were limited to chamber conditions",
+    "relation": "limited_to",
+    "qualifiers": [],
+    "expected": "PATTERN_EXAMPLE",
+    "lesson": "全称量词须原文同范围"
+  },
+  {
+    "np_id": "pattern_08",
+    "text": "Mechanism inferred from contact angle",
+    "relation": "derived_from",
+    "qualifiers": [],
+    "expected": "PATTERN_EXAMPLE",
+    "lesson": "间接推论标 indirect+推理链"
+  },
+  {
+    "np_id": "pattern_09",
+    "text": "Sample size was five devices per condition",
+    "relation": "reported_as",
+    "qualifiers": [],
+    "expected": "PATTERN_EXAMPLE",
+    "lesson": "样本量如实登记不得放大"
+  },
+  {
+    "np_id": "pattern_10",
+    "text": "X compared with Y at 25 degrees Celsius",
+    "relation": "compared_with",
+    "qualifiers": [],
+    "expected": "PATTERN_EXAMPLE",
+    "lesson": "比较条件保留"
+  }
+]
