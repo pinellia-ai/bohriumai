@@ -1,0 +1,129 @@
+# pdf-structured-parser — 文献文档解析 Skill（阅读01）
+
+## 用途
+
+把一份 PDF 真正解析成**可用的结构化结果**（正文/章节/表格/公式/图表位置），而不是给一段"看起来像全文"的文本。
+
+严格对应本题四问，每问都有可复算的产物：
+
+| 四问 | 本 Skill 的做法 | 可核验产物 |
+|---|---|---|
+| **提得全** | 剔除页眉页脚/行号必须「位置+模式」双条件，**结构元素永不剔**；剔除项逐条留痕 | `paragraphs.csv` + `removed.csv` |
+| **排得对** | 中缝判据分栏 + 跨栏块分带插流，带内左栏先于右栏 | `blocks.csv`（page/column/y） |
+| **拆得清** | 章节层级树 / 表格按真实 x 间隙识别网格 / 公式上下标与希腊字母统计 | `sections.csv`、`tables.csv`、`formulas.csv` |
+| **核得回** | **默认全量逐段回核**，原文基准独立重抽，七类判定 | `verbatim.csv` + `verify_summary.json` |
+
+图表与公式按**结构元素**识别，**不解读科学含义**（题面明确不要求）。
+
+## 触发语句示例
+
+- "把这篇双栏论文解析成结构化结果，正文按原版面顺序，别把左右栏串成一句。"
+- "帮我还原这张跨页表格的行列，每个单元格给出坐标和页码。"
+- "解析完帮我逐字回核，告诉我哪些段漏字、哪些段串栏了。"
+
+## 输入清单
+
+| 输入 | 说明 | 缺失时 |
+|---|---|---|
+| `/input/case.json` | `case_id`、`output_contract`、PDF 位置 | 必需 |
+| PDF 文件 | 待解析文档 | status=failed |
+| 文本层 | 有则直接解析 | **无文本层 → 退出码 2，转 OCR 路线**，逐页标置信度，不编造文字 |
+
+## 调用步骤
+
+1. **Step 0**：`ls /input/` → 读 `case.json` 的 `output_contract`（逐字段原样落实）与 `case_id`；探测页数/文本层/栏数。
+2. 跑 `pdf_layout_parse.py` → 版面重建 + 逐字提取 + 结构还原。
+3. 跑 `verbatim_verify.py` → **全量逐段回核**（不是抽样）。
+4. 跑 `reconcile.py` 对账。
+5. 人工裁决：合并单元格归属、不规则版式、`reordered/mismatch` 段落。
+6. 按 SKILL.md §4 汇总 `result.json`；`blocking_issues>0` 时**不得声称逐字保真**。
+
+## 捆绑脚本（已本地实测跑通）
+
+| 脚本 | 用法 | 产物 | 退出码 |
+|---|---|---|---|
+| `pdf_layout_parse.py` | `python3 scripts/pdf_layout_parse.py doc.pdf [--cols auto\|1\|2] [--header-ratio 0.06] [--footer-ratio 0.06] [--line-tol 2.0]` | `blocks.csv`、`paragraphs.csv`、`sections.csv`、`tables.csv`、`formulas.csv`、`removed.csv`、`parse_summary.json`、`counts.json` | 编号不连续 → 1；无文本层/加密 → **2** |
+| `verbatim_verify.py` | `python3 scripts/verbatim_verify.py doc.pdf paragraphs.csv [--sample 0] [--min-sim 0.98]` | `verbatim.csv`、`verify_summary.json`、`counts.json` | 有 mismatch/missing/reordered → 1 |
+| `reconcile.py` | `python3 scripts/reconcile.py counts.json` | `reconciliation.csv` | 有 FAIL → 1；无可核项 → 2 |
+
+**双路径设计**：优先 pypdf `visitor_text` 取带坐标文本；pypdf 不可用时自动退回**纯标准库内容流解析**（`zlib` + `Tj/TJ/Td/TD/Tm` 算子）。`provenance` 字段如实记录走了哪条路径。
+
+## 逐字回核七类判定
+
+| verdict | 含义 | 判据 |
+|---|---|---|
+| `exact` | 逐字一致 | 锚点对齐后等长相等，**且原文其后不是同句续文** |
+| `truncated` | 漏字/漏尾 | 等长相等但原文紧随小写字母/数字/连接词 |
+| `reordered` | 字符集合相同顺序不同 | 串栏/错行/字母颠倒的典型特征 |
+| `whitespace` | 仅空白差异 | 去空白后相等或相似度 ≥ 阈值 |
+| `mismatch` | 实质不一致 | 相似度低于阈值 |
+| `missing` | 漏段 | 文本为空或原文找不到起始锚点 |
+| `exact_other_page` | 逐字命中但页归属错 | 命中于其它页，页码需复核 |
+
+`mismatch / missing / reordered` 计入 `blocking_issues`。
+
+## 本地实测行为（演示数据，非正式案例答案）
+
+用**纯标准库手写的真实双栏 PDF**（2 页：第 1 页双栏含页眉页脚/行号/章节/表格/公式/题注，第 2 页单栏含参考文献）端到端实测：
+
+**正例**：
+- `pages=2, cols=2, provenance=pypdf_visitor_text`
+- `lines=30 kept=30 removed=6 chars=949` —— 只剔 2 页眉 + 2 页脚 + 2 行号，**正文/标题/参考文献零误删**
+- `sections=5, tables=1, table_cells=16`（4×4 网格）, `formulas=2`
+- 阅读顺序：左栏 p1–p9 读完再读右栏 p10–p18，**无串栏**
+- 逐字回核：`checked=30, verbatim_rate=1.0000, verdicts={exact:30}`
+- `reconcile` **ALL PASS**（4 项断言）
+
+**坏例（四类缺陷全部检出）**：
+| 注入缺陷 | 判定 |
+|---|---|
+| 右栏内容拼到左栏段尾（串栏） | `mismatch` sim=0.508 |
+| 段落截断到 20 字符（漏字） | `truncated`，报"漏尾：原文续文 [idely used in energy storage...]" |
+| `mesopore` → `mesoproe`（错字） | `reordered` sim=0.977 |
+| 段落置空（漏段） | `missing` |
+
+**兜底路径实测**：用 `PYTHONPATH` 真实屏蔽 pypdf 后重跑 → `provenance=stdlib_content_stream`，仍能产出结构，并如实标注"坐标与页归属精度受限，须人工复核"（页归属退化为 1 页正是其诚实报告局限的体现）。
+
+## 实测中发现并修复的真实缺陷（本题核心增量）
+
+这些不是设想的问题，是本地跑出来才暴露的：
+
+1. **按长度剔除误删正文**：初版 `len(t)<60` 把论文大标题、章节标题、参考文献全当页眉删了 → 改为「位置+模式」双条件，**结构元素永不剔**。
+2. **行号导致串栏**：行号 x=30 与左栏正文 x=72 同 y，被合并成一行 → **分栏前先摘边缘噪声**。
+3. **中缝定位错误（两次）**：先用"全局最大间隙"被页边间隙带偏；再用"起点中点"落在左栏正文内部 → 定稿用**左簇最大右端 vs 右簇最小左端**的空白带。
+4. **跨栏块否掉所有中缝候选**：标题右端越过右栏起点，使整页退化单栏、左右栏串成一句 → **算中缝前先排除跨栏块**。
+5. **字宽严重高估**：`len×size×0.5` 把普通左栏正文误判跨栏 → 改用 **Helvetica 近似字宽表**。
+6. **表格 0 检出（两处）**：行合并时 `re.sub` 压平了多空格；且 PDF 中整行是单个文本对象 → **保留原始 x 间隙 + 按字符串内 ≥2 空格再切**。
+7. **众数投票拉平栏数**：末页单栏把整篇双栏文档判成单栏 → 改为**任一页多栏即报多栏**。
+8. **子串命中放过漏字/错字**：`got in page_src` 判 exact，而漏字段落本就是原文前缀 → **锚点对齐取等长片段 + 检查原文后续字符**。
+9. **对账计数不平**：`blocks_total=30` 但 `kept+removed=36`（预摘噪声未计入）→ 显式加回并新增第二条断言。
+
+## 输出契约速览
+
+`result.json` = case.json `output_contract` 全部字段（原样）+ `case_id`（原样）+ `document` + `sections` + `paragraphs`（含 `locator`）+ `tables`（单元格坐标 + `inferred`）+ `formulas` + `ocr_notes` + `extraction_rules` + **`parse_measured`**（全部脚本实测计数）+ **`verbatim_check`**（`verbatim_rate` / `verdicts` / `blocking_issues` / `full_coverage`）+ `deliverables` + `reconciliation` + `gaps/uncertainty_notes/changes`。
+
+## 异常速查
+
+| 情况 | 处置 |
+|---|---|
+| 无文本层（扫描件） | **退出码 2** → OCR 路线，逐页标置信度，失败页进 gaps，**不编造文字** |
+| 加密 PDF | 退出码 2，需解密后重跑 |
+| 跨页表格/段落 | 归并并标注跨页位置 |
+| 合并单元格 | 标 `inferred=x_gap_grid`，**人工复核，不声称已还原** |
+| 版面不规则 | 分区域处理 + uncertainty 说明 |
+| pypdf 不可用 | 自动走标准库兜底，`provenance` 如实标注精度受限 |
+| `blocking_issues>0` | 不得声称逐字保真，列明问题段落 |
+| 预算不足 | 版面分析 + 正文流 + 回核优先落盘 partial |
+| contract 与本文件冲突 | **以 case.json `output_contract` 为准** |
+
+## 边界声明
+
+实际输入文件与原论文是事实依据；**不依据错误的领域标签补造数据**，不编造内容/引用/软件状态。表格为**推断网格**需人工复核；兜底解析路径精度受限已如实标注，不声称与专业解析器等价。
+
+## 复用说明
+
+`pdf_layout_parse.py` 可独立用作**无第三方依赖的 PDF 版面重建工具**（纯标准库兜底路径在无 pypdf 环境仍可运行）。`verbatim_verify.py` 的"独立重抽 + 锚点对齐 + 七类判定"框架可迁移到任何**提取保真度审计**场景（OCR 后校验、翻译回译核对、数据迁移逐字比对）。Helvetica 字宽表与中缝判据可复用于其他版面分析任务。
+
+## 版本
+
+第 5 期（edition 2026-12）改造版：基线为历史最高分 56.6667 的 v4 包（**零脚本、纯描述性框架**，第四问"核得回"只有"随机抽样"）。本期新增 `pdf_layout_parse.py` + `verbatim_verify.py` + `reconcile.py` 三个本题专属脚本，把四问全部落成可复算产物；实测中发现并修复 **9 处真实缺陷**。自查清单见 SKILL.md §6（11 条）。

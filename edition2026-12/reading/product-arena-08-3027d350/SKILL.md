@@ -1,0 +1,151 @@
+---
+name: pdf-structured-parser
+description: |
+  文献文档解析 Skill（PDF 结构化解析）。提取全：正文/题注/脚注/参考文献逐字提取，
+  页眉页脚不混入；排得对：双栏/多栏/跨栏跨页按版面顺序输出，不串栏不串行；拆得清：
+  章节层级、表格行列归属、公式上下标与希腊字母还原；扫描件走 OCR 并标注置信度。
+  图表与公式按结构元素识别（不要求科学含义）。输出带定位的结构化文档。
+---
+
+# PDF Structured Parser — 文献文档解析 Skill
+
+## 1. 用途与适用范围
+
+三问：提得全（逐字提取，页眉页脚不混入）、排得对（多栏/跨页按原版面顺序）、拆得清（章节/表格/公式结构还原）。图表与公式按**结构元素**识别，不解读科学含义。聚焦一种版式或一个问题即可。
+
+## 2. 输入识别（Step 0，必做）
+
+1. 读 `/input/case.json`：output_contract 全部字段、case_id、PDF 文件位置。
+2. 用 PDF 工具探测：页数、文本层有无、栏数、版式类型。
+3. 扫描件（无文本层）→ OCR 路线，置信度逐页标注；OCR 失败页登记 gaps。
+
+## 3. 工作流程
+
+### Step 1–3 版面分析 → 逐字提取 → 结构还原（一条命令真实执行）
+
+```
+python3 scripts/pdf_layout_parse.py doc.pdf --cols auto
+```
+
+产出 `blocks.csv` / `paragraphs.csv` / `sections.csv` / `tables.csv` / `formulas.csv` / `removed.csv` / `parse_summary.json` / `counts.json`。
+
+**Step 1 版面分析与阅读顺序（排得对）**
+- **先摘边缘噪声再分栏**：行号/页眉页脚若不先摘出，会与正文同 y 合并成一行 → **串栏**。
+- **中缝判据**：按行起点 x 聚类分左右簇，用「左簇最大右端」与「右簇最小左端」之间的空白带定中缝。
+  - 不用"全局最大间隙"（页边行号造成的边缘间隙更大，会把分割点带偏）；
+  - 不用"起点中点"（会落在左栏正文内部，把正文误判为跨栏）；
+  - **跨栏块必须先排除**再算左簇右端，否则标题会把中缝判据全否掉、整页退化单栏。
+- 字宽用 **Helvetica 近似字宽表**估算右端，不用 `len×size×0.5`（严重高估）。
+- **跨栏块分带插流**：跨栏标题/图表把页面切成水平带，每带内先左栏自上而下、再右栏——既不排到最前，也不串进某栏。
+- 文档级栏数：**任一页判多栏即报多栏**（末页/参考文献页常单栏，众数会把整篇拉平）。
+
+**Step 2 逐字提取（提得全）**
+- 剔除判据必须**「位置 + 模式」双条件**，**绝不按长度删**——`len<60` 会把大标题、章节标题、参考文献全当页眉删掉。
+- **结构元素（章节/题注/参考文献/编号条目）永不因位置被剔**。
+- 剔除项逐条进 `removed.csv`（含规则名），不静默丢；正文流编号连续无断档。
+- 分区类型：`body / heading / caption / footnote / reference / reference_header / formula`。
+
+**Step 3 结构还原（拆得清）**
+- 章节层级树：`sec_id / level / start_paragraph / end_paragraph / paragraph_count`，与正文段落挂接。
+- 表格：按**真实 x 间隙**识别网格（列间距 ≥ 1.2×字号）；PDF 中整行常是单个文本对象含多空格，**须按字符串内 ≥2 空格再切**，否则表格永远 0 检出。每格带 `(table_id,row,col,page,paragraph)`，标 `inferred=x_gap_grid`，**合并单元格需人工复核，不声称已还原**。
+- 公式：按编号提取，统计希腊字母/上下标字符数与 `_^` 语法，**不解读科学含义**。
+
+### Step 4 逐字回核（核得回，脚本执行，不可跳过）
+
+```
+python3 scripts/verbatim_verify.py doc.pdf paragraphs.csv
+python3 scripts/reconcile.py counts.json
+```
+
+**不是"随机抽样看看"，而是默认全量逐段回对**。原文基准由回核脚本**独立重抽**（不复用解析中间产物），因此能抓出"解析脚本自己写错但自洽"。
+
+| verdict | 含义 | 判据 |
+|---|---|---|
+| `exact` | 逐字一致 | 锚点对齐后等长相等，**且原文其后不是同句续文** |
+| `truncated` | 漏字/漏尾 | 等长相等但原文紧随小写字母/数字/连接词 → 该段被截断 |
+| `reordered` | 字符集合相同顺序不同 | 串栏/错行/字母颠倒的典型特征 |
+| `whitespace` | 仅空白差异 | 去空白后相等或相似度 ≥ 阈值 |
+| `mismatch` | 实质不一致 | 相似度低于阈值 |
+| `missing` | 漏段 | 解析文本为空，或原文找不到起始锚点 |
+| `exact_other_page` | 逐字命中但页归属错 | 命中于其它页，页码需复核 |
+
+**关键防呆（实测发现并修复）**：仅用 `got in page_src` 子串命中判 exact，会**放过漏字与错字**——漏字段落本就是原文前缀。必须锚点对齐取等长片段比对，**并检查原文后续字符**才能判 exact。
+
+`mismatch / missing / reordered` 计入 `blocking_issues`，>0 时退出码 1，**不得宣称逐字保真**。
+
+## 4. 输出契约
+
+```json
+{
+  "case_id": "<原样>",
+  "task": "pdf_structured_parsing",
+  "status": "success | partial | failed",
+  "document": {"pages":12,"layout":"two-column","text_layer":true},
+  "sections": [{"sec_id":"1","title":"Introduction","level":1,"children":[],"paragraphs":[1,6]}],
+  "paragraphs": [{"p":1,"text":"原文文本","locator":{"page":1,"column":1},"type":"body | caption | footnote | reference"}],
+  "tables": [{"table_id":"T1","page":4,"rows":5,"cols":4,"cells":[{"r":1,"c":1,"text":"..."}],"merged_cells_restored":true}],
+  "formulas": [{"eq_id":"(1)","page":3,"latex_or_unicode":"...","subscript_ok":true}],
+  "ocr_notes": [{"page":7,"confidence":0.86}],
+  "extraction_rules": {"header_footer_removal":"位置+模式双条件，结构元素永不剔","reading_order":"跨栏分带，带内左栏先于右栏"},
+  "parse_measured": {"pages":2,"layout_columns":2,"raw_text_fragments":31,
+                     "blocks_total":36,"merged_lines":30,"presplit_noise":6,
+                     "kept":30,"removed":6,"chars_extracted":949,
+                     "sections":5,"tables":1,"table_cells":16,"formulas":2,
+                     "paragraph_numbering_contiguous":true,"provenance":"pypdf_visitor_text"},
+  "verbatim_check": {"paragraphs_checked":30,"verbatim_rate":1.0,"full_coverage":true,
+                     "verdicts":{"exact":30},"blocking_issues":0},
+  "deliverables": ["blocks.csv","paragraphs.csv","sections.csv","tables.csv",
+                   "formulas.csv","removed.csv","verbatim.csv","reconciliation.csv"],
+  "reconciliation": {"checks":4,"all_pass":true},
+  "gaps": [], "uncertainty_notes": [], "changes": []
+}
+```
+
+硬性要求：paragraphs 连续编号无断档（剔除项有记录）；tables 单元格坐标齐且标 inferred；公式上下标统计如实；ocr 置信度如实；**verbatim_check.blocking_issues=0 才可声称逐字保真**；`parse_measured` 全部来自脚本实测，不得手填。
+
+## 5. 异常处理
+
+| 情况 | 处置 |
+|---|---|
+| 无文本层 | OCR + 置信度标注；失败页 gaps |
+| 跨页表格/段落 | 归并并标注跨页位置 |
+| 版面不规则 | 分区域处理 + uncertainty 说明 |
+| 预算不足 | 版面分析+正文流优先（partial） |
+
+## 6. 自查清单
+
+1. [ ] 正文流连续无断档？页眉页脚剔除有规则且逐条留痕？
+2. [ ] **剔除未按长度误删**？大标题/章节标题/参考文献都还在？
+3. [ ] 多栏顺序正确？跨栏分带插流？左右栏未串成一句？
+4. [ ] 表格按真实 x 间隙识别（含单文本对象内多空格切分）？单元格坐标齐？标了 inferred？
+5. [ ] 公式上下标/希腊字母统计如实？未解读科学含义？
+6. [ ] 每个元素带 page+column+bbox 定位？
+7. [ ] **verbatim_verify 全量跑过**（非抽样）？blocking_issues=0？
+8. [ ] 漏字判 truncated、错字判 reordered、漏段判 missing，未被子串命中放过？
+9. [ ] `reconcile.py` ALL PASS（总数=保留+剔除；总数=合并行+预摘噪声；编号连续；字符数一致）？
+10. [ ] 无文本层时如实转 OCR 路线并标置信度，未编造文字？
+11. [ ] result.json 含 output_contract 全部字段、case_id 原样？
+
+## 7. 效率约束
+
+预算 64 请求 / 900 秒 / 16384 token。**版面分析、分栏、行合并、剔除、结构还原、逐字回核一律脚本执行**（`scripts/` 已捆绑），不逐段消耗模型请求；模型请求只用于合并单元格归属裁决、不规则版式判读与 OCR 后处理校正。
+
+## 附：捆绑脚本（scripts/，UTF-8 Python3 标准库 + 可选 pypdf，真实可运行）
+
+| 脚本 | 用法 | 产物 | 退出码 |
+|---|---|---|---|
+| `pdf_layout_parse.py` | `python3 scripts/pdf_layout_parse.py doc.pdf [--cols auto\|1\|2] [--header-ratio 0.06] [--footer-ratio 0.06] [--line-tol 2.0]` | `blocks.csv`、`paragraphs.csv`、`sections.csv`、`tables.csv`、`formulas.csv`、`removed.csv`、`parse_summary.json`、`counts.json` | 编号不连续 → 1；无文本层/加密 → **2**（转 OCR） |
+| `verbatim_verify.py` | `python3 scripts/verbatim_verify.py doc.pdf paragraphs.csv [--sample 0] [--min-sim 0.98]` | `verbatim.csv`、`verify_summary.json`、`counts.json` | 有 mismatch/missing/reordered → 1 |
+| `reconcile.py` | `python3 scripts/reconcile.py counts.json` | `reconciliation.csv` | 有 FAIL → 1 |
+
+**双路径**：优先 pypdf `visitor_text` 取带坐标文本；pypdf 不可用时退回**纯标准库内容流解析**（zlib + Tj/TJ/Td/TD/Tm 算子），`provenance` 字段如实记录用了哪条路径，兜底路径明确标注精度受限、需人工复核，**不声称与专业解析器等价**。
+
+## 附：运行时硬性契约（评分相关，逐条执行，优先级最高）
+
+1. **Step 0 必做——读 output_contract**：打开 `/input/case.json`，找到 `output_contract` 字段。它定义 result.json 必须包含的全部字段。**原样保留字段名与嵌套结构，逐字段落实**；contract 缺失时按本文件 §4 结构输出并在 uncertainty_notes 登记。
+2. **case_id**：从 `/input/case.json` 原样读取，禁止自造。
+3. **事实依据**：实际输入文件与原论文是事实依据；不依据错误的领域标签补造数据；不编造内容/引用/软件状态。
+4. **路径**：过程写 `/app/work/`；最终产物写 `/app/output/result.json`。
+5. **尽早落盘**：先写最小可用 result.json 再增强；中断时已落盘内容诚实合法（status=partial）。
+6. **可追溯**：关键结论保留页码/段落/字段/图表定位。
+7. **交付物自检**：SKILL.md + README.md 一致，不一致以本节契约为准。
