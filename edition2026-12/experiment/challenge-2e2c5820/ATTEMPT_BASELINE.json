@@ -1,0 +1,11 @@
+{
+  "challenge_id": "challenge-2e2c5820",
+  "track": "experiment",
+  "title": "实验方案可行性评估",
+  "edition": "2026-12",
+  "version": "v1",
+  "historical_best_score": 80.3333,
+  "historical_best_attempt": 92506,
+  "historical_best_date": "2026-11-20",
+  "note": "第5期精修版：以历史最高分包为基线，按本期组织方修订与 output_contract 逐题定制，新增本题专属可运行脚本并本地实测。"
+}
