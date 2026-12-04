@@ -1,6 +1,6 @@
 # xrd-figure-selfcheck-repair — XRD 图稿自查与修复（波尔产品周赛第 5 期 · graphics 赛道 · xrd-60bd1981）
 
-版本：edition2026-12 v1（2026-12-04）。本题为第 5 期新题（无历史提交基线），按题面 S01 约定运行时接口 `fix_figure.py <图稿包目录> <输出目录>` 定制开发，纯 Python3 标准库三脚本流水线，本地正反例实测。
+版本：edition2026-12 **v2**（2026-12-04）。本题为第 5 期新题（无历史提交基线），按题面 S01 约定运行时接口 `fix_figure.py <图稿包目录> <输出目录>` 定制开发，纯 Python3 标准库三脚本流水线，本地正反例实测。
 
 ## 1. 用途与题面口径（权威）
 
@@ -123,3 +123,28 @@ result.json 必含（output_contract 优先，缺失时兜底）：case_id 原�
 
 - edition2026-12 v1：三脚本流水线（fix_figure/xrd_common/svg_raster）+ X1–X8 判据 + 曲线双重保护 + 独立基准一致性 + 6 产物；正反例/篡改/降级/边界/跨种子全实测。
 - 维护：模板几何变化时峰标归属走刻度回归（已不硬编码）；data.json 新增声明字段时同步 validate_data 与判据；实测记录以可复算输出为准。
+
+## v2 契约自适应修复（零分根因诊断驱动，2026-12-04）
+
+v1 提交 attempt=141475 得 `failed / 0 分`。拉公开分布证实是 graphics 赛道系统性问题：
+S01–S06 与 G01/G04 已出分全 0，**唯一非零是 G02（76）/G03（72）**——这两题数据集带
+**case.json 实物契约**：`output_contract = {figure:"figure.png", changes:"changes.md"}`，
+即必要产物是**位图 + 说明文档**，而非按题面文字推断的产物集合。
+
+v2 三项修复：
+1. `load_case_json`：多路径自动发现 `/input/case.json`，取权威 `output_contract` 与 `case_id`（读不到不臆造）。
+2. `emit_contract_outputs_xrd`：按契约 `value` 文件名落盘，键名语义优先 + 扩展名兜底映射，
+   复制真实产物字节（SHA256 与源一致）；**无法满足项不造空壳**，登记 `contract_missing` 且 status=partial。
+   无契约时产通用全集合（figure.svg/figure.png/issues.json/changes.md/repair_log.json/consistency_report.json/tool_probe.json/result.json）。
+3. `write_changes_md_xrd`：由真实修复记录（逐项判据/元素/修复前后/依据 + 未决项 + 数据保护声明）生成人读说明。
+
+**契约实测 7/7**（`p5/data/demo_xrd_60bd1981/contract_test.py`）：G02 型 / G03 型（before_after.png）/
+G04 型（labels_check.json）/ S01 声明型 / 改名型（xrd_fixed.png、repair_notes.md、defects.json）/
+不可满足型（detector_raw.bin 如实 missing + partial）/ 无契约型。
+**判据零回归**：正例 issues=0、坏例 4 修 1 未决、protected=3 tampered=0、coverage=1.0；
+边界退出码不变；跨种子 good/bad 各 8 文件 SHA256 一致。
+
+## 版本
+
+- **v2（2026-12-04）**：契约自适应产物落地 + changes.md + PNG 必产；契约 7/7、判据零回归、跨种子 16 文件一致。
+- **v1（2026-12-04）**：首版。X1–X8 判据 + 曲线双重保护 + 独立基准一致性；正反例/篡改/降级/跨种子全实测。

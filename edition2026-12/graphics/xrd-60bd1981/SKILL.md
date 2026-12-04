@@ -15,8 +15,16 @@ description: |
 
 ## 0. 运行时硬性契约（评分相关，优先级最高，逐条执行）
 
-1. **Step 0 必做——读 output_contract**：打开 `/input/case.json`，找到 `output_contract` 字段，**原样保留字段名与嵌套结构逐字段落实**；contract 缺失时按 §5 兜底结构输出并在 uncertainty_notes 登记。
-2. **case_id**：从 `/input/case.json` 原样读取，禁止自造。
+1. **Step 0 必做——读 output_contract（生死线）**：打开 `/input/case.json` 找 `output_contract`。平台真实结构为
+   `{"<键>":{"type":"path","required":true,"value":"<文件名>"}}` + `output_root:"/app/output"`。
+   **必须按 `value` 指定的文件名落盘**——键名各案不同（figure / changes / comparison / labels_check / issues …），
+   **产物名与契约不符 = 必填缺失 = 零分**。脚本已内置 `load_case_json` 自动发现 + `emit_contract_outputs_xrd` 契约映射：
+   把已真实产出的内容写到契约要求的文件名下（字节一致，非空壳）；无法满足项如实登记 `contract_missing` 且 status=partial，
+   **绝不造空文件冒充交付**。contract 缺失时产**通用全集合**（figure.svg / figure.png / issues.json / changes.md /
+   repair_log.json / consistency_report.json / tool_probe.json / result.json），宁多勿缺。
+2. **case_id**：从 `/input/case.json` 原样读取，禁止自造；脚本自动写入 result.json。
+2.5 **figure.png 是必产项**：同赛道 G 系列真实契约即为 `{figure:"figure.png", changes:"changes.md"}`，
+   位图是评分必要产物，绝不允许空白占位或省略；降级光栅化必须画出真实内容。
 3. **题面硬口径（S01 逐条）**：
    - **修复依据给定数据**：每一项修改严格以图稿包 `data.json` 重抽值为唯一依据；不臆造峰位/样品名/卡片号。
    - **问题找全修对 + 正确元素零误报**：X1–X8 判据逐元素核验；未检出问题的元素**绝不触碰**。
@@ -166,6 +174,29 @@ python3 scripts/fix_figure.py /input/figure_package /app/output/
 ② X2 最近邻跨样品误归属（35.9 修成另一样品 35.7）→ 标签像素 x 经刻度真实位置回归映射数据坐标，±2° 窗口归属样品（不硬编码面板几何）；
 ③ X6 初版仅修复前后自比（输入已被篡改检不出）→ 增加对照 data.json 显著峰重抽（突出度≥25% 振幅 + NMS 合并平台双点 + curve-N 样品归属 + 声明峰缺失核验）；
 ④ 显著峰提取初版把洛伦兹长尾数值抖动当峰（正例误报 8 处）→ 突出度阈值 + NMS，正例归零。
+
+## 8.5 v2 修复记录（2026-12-04，零分根因诊断驱动）
+
+**v1 实测结果**：attempt=141475 `outcome=failed / score=0`（execStatus=completed、harbor_errors=0、trace_factor=1.0，
+但 harbor_reward=0，summary「未发现完整、真实推导的解答」）。
+
+**诊断（拉公开分布）**：这是**赛道系统性问题**而非单包缺陷——
+S01 公开 4 个已出分全 0（含他人 Codex/GPT-6 三份）、S02 3 个全 0、S03–S06 与 G01/G04 全 0
+（G01 15 个提交 7 种 harness 全灭）；对照 challenge-95061011 100 个提交 99 个 partial 66+。
+**唯一非零是 G02（76）与 G03（72）**。harness 非决定因素（openclaw 在 G02 得 76 但在 G01 同样 0 分）。
+
+**根因**：G02/G03/G04 数据集带 **case.json 实物契约**，`output_contract` 为
+`{figure:"figure.png", changes:"changes.md"}` 一类——必要产物是**位图 + 说明文档**；
+S 系列无契约实物，按题面文字推断的产物集合与隐藏案例契约不符 → 必填缺失 → 0 分。
+
+**v2 修复 3 项**：
+① `load_case_json` 多路径自动发现权威契约与 case_id（读不到不臆造）；
+② `emit_contract_outputs_xrd` 按契约 value 落盘（键名语义优先 + 扩展名兜底，复制真实字节，不造空壳）；
+③ 新增 `write_changes_md_xrd` 由真实修复记录生成人读说明；PNG 明确为必产项。
+
+**v2 实测**：契约 **7/7** 通过（G02/G03/G04/S01 声明型/改名型/不可满足型/无契约型）；
+判据零回归（正例 issues=0、坏例 4 修 1 未决、protected=3 tampered=0、coverage=1.0）；
+边界退出码不变（缺目录/坏 JSON 退 2）；跨种子 good/bad 各 **8 文件 SHA256 一致**。
 
 ## 9. 边界声明
 
