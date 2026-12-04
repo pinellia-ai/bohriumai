@@ -95,20 +95,26 @@ def main():
             print('[FATAL] 输入不存在: %s' % p)
             return 2
 
-    # 独立重抽原文（不复用解析脚本产物）
+    # 独立重抽原文（不复用解析脚本产物）。v2：与解析器同走声明工具优先链
+    # （pdftotext -bbox-layout → pypdf 若可用 → 标准库兜底），但独立执行一遍，
+    # 保证"原文事实"基准不是解析中间产物的自报。
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     try:
         from pdf_layout_parse import pypdf_extract, stdlib_extract
+        from pdf_extract import via_pdftotext_bbox
     except Exception as e:
         print('[FATAL] 无法导入解析模块: %s' % e)
         return 2
-    try:
-        raw, prov, npages = pypdf_extract(a.pdf)
-    except Exception:
-        raw, prov = stdlib_extract(a.pdf)
-        npages = len({b['page'] for b in raw})
+    vlog = []
+    raw, prov, npages = via_pdftotext_bbox(a.pdf, vlog)
+    if raw is None:
+        try:
+            raw, prov, npages = pypdf_extract(a.pdf)
+        except Exception:
+            raw, prov = stdlib_extract(a.pdf)
+            npages = len({b['page'] for b in raw})
     if not raw:
-        print('[FATAL] 原文无文本层，无法逐字回核（扫描件需 OCR 后另核）')
+        print('[FATAL] 原文无文本层，无法逐字回核（扫描件需声明 ocr-tool OCR 后另核）')
         return 2
 
     # 原文按页聚合成字符流（作为"原文事实"基准）

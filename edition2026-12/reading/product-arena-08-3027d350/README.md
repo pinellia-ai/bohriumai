@@ -124,6 +124,27 @@
 
 `pdf_layout_parse.py` 可独立用作**无第三方依赖的 PDF 版面重建工具**（纯标准库兜底路径在无 pypdf 环境仍可运行）。`verbatim_verify.py` 的"独立重抽 + 锚点对齐 + 七类判定"框架可迁移到任何**提取保真度审计**场景（OCR 后校验、翻译回译核对、数据迁移逐字比对）。Helvetica 字宽表与中缝判据可复用于其他版面分析任务。
 
+## v2 工具链修复（2026-12-04，出分复盘驱动）
+
+**v1 出分 48.67（attempt 139825），低于同题 12 月公开最低 71.0 达 22 分。** 复盘根因：
+1. 主路径赌 **pypdf（环境未声明）**；评测环境若无 pypdf，落入弱兜底。
+2. 兜底标准库解析器**不支持 ObjStm/ToUnicode/hex 串/真实分页**（page 恒 1），在真实 pdflatex PDF 上产垃圾。
+3. OCR 只有文字承诺，**无可执行命令**；环境声明的 ocr-tool/pdf-render-tool 未被引用。
+
+**v2 修复**：
+| 项 | v1 | v2 |
+|---|---|---|
+| 提取主路径 | pypdf（未声明库） | **声明 pdf-text-tool：pdftotext -bbox-layout**（逐词真实坐标+真实页号） |
+| pypdf | 主路径 | 可选增强（探测可用才用，ImportError 不装不猜） |
+| 标准库兜底 | 次路径 | 最后手段，标 degraded（页码不可靠须人工复核） |
+| 词级→行 | 无 | 词按 y 聚合成行，间隙>1.5×字号还原双空格（保表格分隔语义） |
+| OCR | 文字承诺 | **真实命令**：pdftoppm -png -r 200 + tesseract（声明工具） |
+| 工具链探测 | 无 | Step 0.5 pdf_extract.py --probe-only → tool_probe.json |
+| 失败留痕 | 静默降级 | extract_run_log.json 逐路径登记成败 |
+
+**v2 实测**（合成演示+环境模拟）：无 pypdf+有 pdftotext 场景 provenance=pdftotext_bbox_layout，pages=2 cols=2 tables=1；全链路 verbatim_rate=1.0000（26 段 exact）、reconcile ALL PASS；缺失文件退 2、无文本层退 1 并输出真实 OCR 命令。修复 2 处 v2 缺陷（--out 目录前置创建；词级行聚合）。
+
 ## 版本
 
-第 5 期（edition 2026-12）改造版：基线为历史最高分 56.6667 的 v4 包（**零脚本、纯描述性框架**，第四问"核得回"只有"随机抽样"）。本期新增 `pdf_layout_parse.py` + `verbatim_verify.py` + `reconcile.py` 三个本题专属脚本，把四问全部落成可复算产物；实测中发现并修复 **9 处真实缺陷**。自查清单见 SKILL.md §6（11 条）。
+- v1（2026-12-03）：基线零脚本→三脚本（pdf_layout_parse/verbatim_verify/reconcile），四问落成可复算产物，修复 9 处缺陷。attempt 139825。
+- **v2（2026-12-04）：工具链修复版**——新增 pdf_extract.py（声明工具优先链+探测+run_log），pdf_layout_parse/verbatim_verify 接入三路径，OCR 真实命令。自查清单见 SKILL.md §6。

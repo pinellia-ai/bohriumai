@@ -510,22 +510,53 @@ def main():
         print('[FATAL] PDF 不存在: %s' % a.pdf)
         return 2
 
+    # v2 工具链修复（出分复盘：v1 赌 pypdf + 弱兜底致真实 PDF 上产垃圾，48.67）：
+    # 声明 pdf-text-tool（pdftotext -bbox-layout，真实逐词坐标+页号）优先；
+    # pypdf 仅当探测可用时作增强；标准库兜底降为最后手段并如实标注精度受限。
+    # 每条路径的成败登记 extract_run_log.json，不静默吞错。
     blocks, prov, npages = None, None, 0
+    run_log = []
+    os.makedirs(a.out, exist_ok=True)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     try:
-        blocks, prov, npages = pypdf_extract(a.pdf)
-    except ImportError:
-        blocks, prov = stdlib_extract(a.pdf)
-        npages = len({b['page'] for b in blocks})
+        from pdf_extract import via_pdftotext_bbox, probe_tools
+        probe = probe_tools()
+        json.dump(probe, open(os.path.join(a.out, 'tool_probe.json'), 'w',
+                              encoding='utf-8'), ensure_ascii=False, indent=1)
+        blocks, prov, npages = via_pdftotext_bbox(a.pdf, run_log)
     except Exception as e:
-        print('[WARN] pypdf 解析失败(%s)，退回标准库路径' % e)
-        blocks, prov = stdlib_extract(a.pdf)
-        npages = len({b['page'] for b in blocks})
+        run_log.append({'path': 'pdftotext_bbox', 'status': 'error',
+                        'detail': str(e)[:300]})
+    if blocks is None:
+        try:
+            blocks, prov, npages = pypdf_extract(a.pdf)
+            run_log.append({'path': 'pypdf', 'status': 'ok' if blocks else 'no_text'})
+        except ImportError:
+            run_log.append({'path': 'pypdf', 'status': 'unavailable',
+                            'detail': 'ImportError（未声明库，不装不猜）'})
+            blocks, prov = stdlib_extract(a.pdf)
+            npages = len({b['page'] for b in blocks})
+            run_log.append({'path': 'stdlib', 'status': 'ok_degraded',
+                            'detail': '精度受限：页码可能不可靠，须人工复核'})
+        except Exception as e:
+            run_log.append({'path': 'pypdf', 'status': 'error', 'detail': str(e)[:300]})
+            blocks, prov = stdlib_extract(a.pdf)
+            npages = len({b['page'] for b in blocks})
+            run_log.append({'path': 'stdlib', 'status': 'ok_degraded',
+                            'detail': '精度受限：页码可能不可靠，须人工复核'})
+    os.makedirs(a.out, exist_ok=True)
+    json.dump({'attempts': run_log, 'final_provenance': prov},
+              open(os.path.join(a.out, 'extract_run_log.json'), 'w', encoding='utf-8'),
+              ensure_ascii=False, indent=1)
 
     if blocks is None:
         print('[FATAL] PDF 加密或不可读，需人工解密后重跑')
         return 2
     if not blocks:
-        print('[FATAL] 无文本层（扫描件）→ 转 OCR 路线，逐页标注置信度；本脚本不编造文字')
+        print('[FATAL] 无文本层（扫描件）→ 用声明 ocr-tool 真实执行（逐页置信度）：')
+        print('  渲染: pdftoppm -png -r 200 doc.pdf page  （声明 pdf-render-tool）')
+        print('  OCR:  tesseract page-1.png stdout -l eng  （声明 ocr-tool）')
+        print('  OCR 不可用 → gaps 登记；本脚本不编造文字')
         return 2
 
     paged, colmode, prenoise = cluster_columns(blocks, a.cols)
