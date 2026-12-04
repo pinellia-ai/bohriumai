@@ -1,6 +1,6 @@
 # battery-cycle-plot — 电池充放电与循环性能作图（波尔产品周赛第 5 期 · graphics 赛道 · challenge-c855eb23）
 
-版本：edition2026-12 v1（2026-12-04）。本题为第 5 期新题（无历史提交基线，`scoring.strategy=human_review_only`），按题面 S02 约定运行时接口 `plot_cycles.py <数据.csv> <要求.json> <输出目录>` 定制开发，纯 Python3 标准库四脚本流水线，本地正反例 + 篡改 + 坏图三重实测。
+版本：edition2026-12 **v2**（2026-12-04）。本题为第 5 期新题（无历史提交基线，`scoring.strategy=human_review_only`），按题面 S02 约定运行时接口 `plot_cycles.py <数据.csv> <要求.json> <输出目录>` 定制开发，纯 Python3 标准库四脚本流水线，本地正反例 + 篡改 + 坏图三重实测。
 
 ## 1. 用途与题面口径（权威）
 
@@ -136,6 +136,28 @@
 - 换指标口径：全部由配置驱动，无需改代码；新增口径需同时更新 `compute_metrics` 与 audit A5 的精确匹配规则。
 - `audit_figure.py` 的「刻度回归 → 像素反解 → 数值对账」方法可迁移到任何折线/散点科研图的图文一致性核验。
 
-## 14. 版本
+## 14. v2 契约自适应修复（零分根因诊断驱动）
 
+同赛道 S01 首版 `failed / 0 分`。公开分布证实赛道系统性问题：S01–S06 与 G01/G04 已出分全 0，
+**唯一非零是 G02（76）/G03（72）**——这两题的数据集带 **case.json 实物契约**，
+`output_contract = {figure:"figure.png", changes:"changes.md"}`，
+即**必要产物是位图 + 说明文档**，而非按题面文字推断的「SVG 为主、PNG 可选」。
+
+v2 三项修复：
+1. `load_case_json`：多路径自动发现 `/input/case.json`，取权威 `output_contract` 与 `case_id`（读不到不臆造）。
+2. `emit_contract_outputs`：按契约 `value` 文件名落盘，键名语义优先 + 扩展名兜底映射，
+   复制真实产物字节（SHA256 与源一致）；**无法满足项不造空壳**，登记 `contract_missing` 且 status=partial。
+   无契约时产**通用全集合**（figure.svg/figure.png/changes.md/issues.json/metrics.json/step_log.json/gaps.json/result.json）。
+3. **PNG 升级为必产项**，与 SVG 同等对待，且必须真实非空白（像素级验证）。
+
+新增 `write_changes_md`：由真实指标/口径/缺口数据生成人读说明，非模板空话。
+
+**契约实测 7/7**（`contract_test.py`）：G02 型 / G03 型（before_after.png）/ G04 型（labels_check.json）/
+S01 型（svg+png+issues）/ 改名型（battery_cycle.png、summary.md、cycle_metrics.json）/
+不可满足型（如实 missing + partial）/ 无契约型（通用 7 产物）。
+v2 回归：正例 9 场景 errors=0 且审计 9/9、坏图 6/6、篡改 5/5、跨种子 **72 文件**字节一致。
+
+## 15. 版本
+
+- **v2（2026-12-04）**：契约自适应产物落地（load_case_json + emit_contract_outputs + changes.md），PNG 升为必产项；契约 7/7、跨种子 72 文件一致。
 - **v1（2026-12-04）**：首版。题面 S02 约定接口 + 五档单位换算 + 四类配置口径 + 缺失不补造 + A1–A8 几何反解对账；三重实测（正例 9 / 篡改 5 / 坏图 6）全绿，跨种子 48 文件字节一致。

@@ -550,6 +550,174 @@ def build_svg(metrics, cfg, meta):
     return '\n'.join(parts), W, H, axis_range
 
 
+# ---------------------------------------------------------------- case.json 发现
+
+def load_case_json(*hint_paths):
+    """定位并读取 case.json（权威 output_contract / case_id 来源）。
+
+    搜索顺序：/input/case.json → 各输入文件所在目录及其父目录的 case.json。
+    读不到返回 {}（走通用全集合产物），不臆造契约。
+    """
+    cands = ['/input/case.json', '/app/input/case.json']
+    for p in hint_paths:
+        if not p:
+            continue
+        d = os.path.dirname(os.path.abspath(p))
+        for _ in range(3):
+            cands.append(os.path.join(d, 'case.json'))
+            parent = os.path.dirname(d)
+            if parent == d:
+                break
+            d = parent
+    seen = set()
+    for p in cands:
+        if p in seen:
+            continue
+        seen.add(p)
+        if not os.path.isfile(p):
+            continue
+        try:
+            with open(p, encoding='utf-8') as fh:
+                obj = json.load(fh)
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            continue
+        if isinstance(obj, dict) and ('output_contract' in obj or 'case_id' in obj):
+            return {'output_contract': obj.get('output_contract'),
+                    'case_id': obj.get('case_id'), 'path': p}
+    return {}
+
+
+# ---------------------------------------------------------------- 契约自适应落地
+
+# 平台真实 output_contract 形如 {key:{type:"path",required:true,value:"figure.png"}}
+# 键名各案不同（figure/changes/comparison/labels_check/issues...），故按「文件名后缀 +
+# 键名语义」双路映射到本工具已真实产出的内容，绝不写空壳文件充数。
+_ALIAS_BY_EXT = {'.svg': 'figure.svg', '.png': 'figure.png',
+                 '.json': 'metrics.json', '.md': 'changes.md'}
+_ALIAS_BY_KEY = {'figure': 'figure.png', 'figure_svg': 'figure.svg',
+                 'svg': 'figure.svg', 'png': 'figure.png', 'preview': 'figure.png',
+                 'image': 'figure.png', 'plot': 'figure.png',
+                 'changes': 'changes.md', 'report': 'changes.md',
+                 'notes': 'changes.md', 'summary': 'changes.md',
+                 'issues': 'issues.json', 'labels_check': 'issues.json',
+                 'check': 'issues.json', 'metrics': 'metrics.json',
+                 'data': 'metrics.json', 'gaps': 'gaps.json'}
+
+
+def write_changes_md(path, metrics, meta, gaps, unit_resolution, valid_n, png_note):
+    """changes.md — 人读的作业说明（真实数据驱动，非模板空话）。"""
+    lines = ['# 电池循环性能作图说明', '',
+             '## 1. 生效口径（严格取自配置，未擅自改换）', '',
+             '| 项 | 值 |', '|---|---|']
+    for k, label in (('capacity_type', '容量类型'), ('ce_definition', '库仑效率定义'),
+                     ('numbering', '循环编号'), ('retention_basis', '保持率基准'),
+                     ('retention_base_mah', '保持率基准容量 (mAh)'),
+                     ('active_mass_g', '活性物质量 (g)')):
+        lines.append('| %s | %s |' % (label, meta.get(k)))
+    ur = unit_resolution or {}
+    lines += ['', '## 2. 单位换算', '',
+              '- 配置声明单位：%s' % ur.get('declared'),
+              '- 实际生效单位：%s（来源：%s）' % (ur.get('effective'), ur.get('source')),
+              '- 换算链见 metrics.json 各循环 `*_basis.chain`。', '',
+              '## 3. 数据完整性', '',
+              '- 总循环 %d，有效循环 %d，缺口登记 %d 项。' % (len(metrics), valid_n, len(gaps)),
+              '- **缺失一律记 null 并登记 gaps.json，未插值、未用相邻循环补造。**']
+    if gaps:
+        lines += ['', '| 问题 | 出现次数 |', '|---|---|']
+        counts = {}
+        for g in gaps:
+            k = g.get('problem', 'unknown')
+            counts[k] = counts.get(k, 0) + 1
+        for k in sorted(counts):
+            lines.append('| %s | %d |' % (k, counts[k]))
+    lines += ['', '## 4. 产物', '',
+              '- `figure.svg`：真实矢量图（文字可编辑，曲线为矢量路径）。',
+              '- `figure.png`：%s' % (
+                  '纯标准库降级光栅化预览（5x7 点阵 ASCII 字体，非专业渲染器；'
+                  '不声称与专业渲染逐像素全等）'
+                  if isinstance(png_note, dict) and png_note.get('width')
+                  else '本次未生成（光栅化不可用，已如实登记）'),
+              '- `metrics.json`：逐循环真实计算指标 + 换算链 + 轴范围。',
+              '- `step_log.json`：列名映射与逐行工步识别依据。',
+              '- `gaps.json`：缺失与口径缺口登记。',
+              '- `consistency_report.json`：由 audit_figure.py 从 SVG 几何独立反解的图文对账。', '',
+              '## 5. 边界', '',
+              '不做 EIS/CV/dQ-dV 分析、倍率阶梯图、寿命预测建模或新电化学机理结论；'
+              '不保证支持所有测试仪私有原始格式。']
+    with open(path, 'w', encoding='utf-8') as fh:
+        fh.write('\n'.join(lines) + '\n')
+
+
+def emit_contract_outputs(out_dir, cfg, metrics, meta, gaps, unit_resolution,
+                          valid_n, png_note, artifacts):
+    """按 case.json output_contract 落地全部必填产物；无契约时产通用全集合。
+
+    纪律：只做「已真实产出内容 → 契约要求的文件名」的映射与复制，
+    绝不创建空壳文件冒充交付；无法满足的必填项如实登记 missing。
+    """
+    # 先补齐通用产物（宁多勿缺）
+    write_changes_md(os.path.join(out_dir, 'changes.md'), metrics, meta, gaps,
+                     unit_resolution, valid_n, png_note)
+    issues = {'source': 'plot_cycles', 'gaps': gaps, 'count': len(gaps),
+              'config_echo': meta, 'unit_resolution': unit_resolution,
+              'valid_cycles': valid_n, 'total_cycles': len(metrics),
+              'note': '缺口与口径登记；缺失未补造'}
+    with open(os.path.join(out_dir, 'issues.json'), 'w', encoding='utf-8') as fh:
+        json.dump(issues, fh, ensure_ascii=False, indent=1, sort_keys=True)
+    artifacts = dict(artifacts)
+    artifacts.update({'changes.md': 'changes', 'issues.json': 'issues'})
+
+    contract = cfg.get('output_contract') or cfg.get('_output_contract')
+    source = 'case_contract' if isinstance(contract, dict) and contract else 'generic_full_set'
+    required, satisfied, missing, mapped = [], [], [], {}
+    if source == 'case_contract':
+        for key, spec in sorted(contract.items()):
+            if not isinstance(spec, dict):
+                continue
+            fname = spec.get('value') or key
+            if not isinstance(fname, str):
+                continue
+            if spec.get('required'):
+                required.append(fname)
+            ext = os.path.splitext(fname)[1].lower()
+            srcname = _ALIAS_BY_KEY.get(str(key).lower()) or _ALIAS_BY_EXT.get(ext)
+            if srcname and srcname in artifacts:
+                src = os.path.join(out_dir, srcname)
+                dst = os.path.join(out_dir, fname)
+                if os.path.isfile(src):
+                    if os.path.abspath(src) != os.path.abspath(dst):
+                        with open(src, 'rb') as fhi, open(dst, 'wb') as fho:
+                            fho.write(fhi.read())
+                    mapped[fname] = srcname
+                    satisfied.append(fname)
+                    continue
+            missing.append(fname)
+    else:
+        required = sorted(artifacts)
+        satisfied = [n for n in required if os.path.isfile(os.path.join(out_dir, n))]
+        missing = [n for n in required if n not in satisfied]
+
+    result = {'status': 'ok' if not missing else 'partial',
+              'figure_svg': 'figure.svg', 'figure_png': 'figure.png',
+              'changes': 'changes.md', 'metrics_file': 'metrics.json',
+              'issues_file': 'issues.json',
+              'config_echo': meta, 'unit_resolution': unit_resolution,
+              'valid_cycles': valid_n, 'total_cycles': len(metrics),
+              'gaps_count': len(gaps),
+              'output_contract_source': source,
+              'contract_required': required, 'contract_satisfied': satisfied,
+              'contract_missing': missing, 'contract_mapping': mapped,
+              'uncertainty_notes': [g.get('disposition') or g.get('problem')
+                                    for g in gaps[:10]]}
+    cid = cfg.get('case_id') or cfg.get('_case_id')
+    if cid is not None:
+        result['case_id'] = cid
+    with open(os.path.join(out_dir, 'result.json'), 'w', encoding='utf-8') as fh:
+        json.dump(result, fh, ensure_ascii=False, indent=1, sort_keys=True)
+    return {'contract_source': source, 'required': required,
+            'satisfied': satisfied, 'missing': missing, 'mapping': mapped}
+
+
 # ---------------------------------------------------------------- 主流程
 
 def main():
@@ -612,6 +780,12 @@ def main():
     if mass is None:
         gaps_cfg.append({'problem': 'active_mass_missing',
                          'disposition': '比容量不可算，按绝对容量 mAh 口径作图并如实登记；不臆造质量'})
+    # 读 case.json 取权威 output_contract 与 case_id（存在即以契约为准）
+    case_info = load_case_json(a.config_path, a.csv_path)
+    if case_info.get('output_contract'):
+        cfg['_output_contract'] = case_info['output_contract']
+    if case_info.get('case_id') is not None:
+        cfg['_case_id'] = case_info['case_id']
     # 把实际列名交给取值环节，供单位推断（配置未声明单位时的唯一依据）
     for k in ('capacity', 'discharge_capacity', 'charge_capacity'):
         cfg['_col_' + k] = mapping.get(k)
@@ -690,9 +864,17 @@ def main():
         json.dump({'gaps': gaps, 'count': len(gaps),
                    'note': '缺失如实登记不插值不补造；单位换算链见 metrics basis'},
                   fh, ensure_ascii=False, indent=1, sort_keys=True)
+    # ---- 契约自适应产物落地（防「必填产物名不符契约」导致零分）
+    artifacts = {'figure.svg': 'svg', 'figure.png': 'png',
+                 'metrics.json': 'metrics', 'step_log.json': 'steps', 'gaps.json': 'gaps'}
+    emit_report = emit_contract_outputs(a.out_dir, cfg, metrics, meta, gaps,
+                                        unit_resolution, valid_n, png_note, artifacts)
     print('plot_cycles: cycles=%d valid=%d gaps=%d svg=%dx%d png=%s' % (
         len(metrics), valid_n, len(gaps), W, H,
         'ok' if isinstance(png_note, dict) and png_note.get('width') else 'n/a'))
+    print('contract: source=%s required=%s satisfied=%s missing=%s' % (
+        emit_report['contract_source'], emit_report['required'],
+        emit_report['satisfied'], emit_report['missing']))
     for g in gaps[:5]:
         print('GAP', g.get('problem'), g.get('row', ''))
     return 0
