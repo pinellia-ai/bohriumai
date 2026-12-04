@@ -1,0 +1,11 @@
+{
+  "challenge_id": "challenge-b4718418",
+  "track": "graphics",
+  "title": "科研绘图·荧光显微组图与比例尺",
+  "edition": "2026-12",
+  "version": "v1",
+  "historical_best_score": null,
+  "historical_best_attempt": null,
+  "historical_best_date": null,
+  "note": "第5期 B2 低分原题改造版：以历史最高分包为基线，逐题诊断失分点，按本期题面与组织方修订定制工作流，新增本题专属可运行脚本并本地实测。"
+}
