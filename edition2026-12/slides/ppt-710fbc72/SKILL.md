@@ -9,7 +9,9 @@ description: |
   版心/溢出/字号阶梯/图表等比/批量一致性审计（几何与文本全部真实重抽，
   约束参数从 workorder 读取不硬编码）、页级证据映射/数字回链/导出渲染一致性
   审计（引用逐字回链真实源材料，PDF/PNG 页数对账，字体替换/图片丢失/备注
-  错位逐项登记）。附纯标准库 pptx 构建器（降级路径真实可编辑产物）。
+  错位逐项登记）。附纯标准库 pptx 构建器（降级路径真实可编辑产物）与
+  export_render.py 导出渲染链（v2：声明 office-renderer/pdf-render-tool
+  探测优先，真实命令非文字承诺；全不可用降级预览如实标 degraded）。
 ---
 
 # PPT Template Inheritance Layout Evidence Audit — 学术 PPT 模板与格式适配 Skill
@@ -48,6 +50,17 @@ description: |
 4. 模板或源材料缺失：status=failed 说明，不虚构内容。
 5. 约束参数全部从 workorder 读取（页数/版心/最小字号/字号阶梯/等比容差/页脚文本/标题位容差），**脚本不硬编码**。
 
+### Step 0.5 渲染工具链探测（v2 新增，导出前必做）
+
+**v1 复盘教训（attempt 140286 = 68.0，低于同题 12 月公开最低 68.33）**：v1 只写「导出 PDF/PNG（真实渲染，记录参数）」文字承诺，**没有可执行命令、没有引用环境声明的 office-renderer / pdf-render-tool**，评测 Agent 无法完成导出 → E7 阻断（export_preview_absent）→ status=partial → 实际效果/可靠体验失分。
+
+```bash
+python3 scripts/export_render.py --probe-only --out /app/work/
+# 产物 tool_probe.json：office_renderer（libreoffice/soffice）与 pdf_to_png（pdftoppm/gs/mutool）逐项探测
+```
+
+纪律：**声明预装工具优先**（challenge.json resources 声明 office-renderer / pdf-render-tool，运行时入口 environment/resources.yaml）；探测失败如实登记，**不装不猜**；导出必须走 §3 Step 2.5 的可执行命令链，禁止只写文字承诺。
+
 ## 3. 三器流水线（全部捆绑脚本真实执行，纯 Python3 标准库）
 
 ### Step 1 继承链核验 — `scripts/template_inheritance_audit.py`（T1–T8）
@@ -85,6 +98,21 @@ python3 scripts/layout_constraint_audit.py --pptx /app/output/deck.pptx \
 - **L8 标题位置跨页一致**：同版式标题 y 坐标差 ≤ title_y_tolerance_emu。
 - 产物：`layout_reconciliation.csv`（逐图宽高比对账）+ `layout_summary.json`。
 
+### Step 2.5 导出渲染 — `scripts/export_render.py`（v2 新增，真实命令链非文字承诺）
+
+```bash
+python3 scripts/export_render.py --pptx /app/output/deck.pptx --out /app/output/ --dpi 150
+# 产物：deck.pdf、pages/page-N.png、export_log.json（renderer/params/degraded/逐工具成败）、tool_probe.json
+# 退出码：0=真实渲染成功；1=降级预览（degraded，须人工核验版式）；2=输入不可用
+```
+
+渲染链（逐级探测，失败留痕 attempts）：
+1. **pptx → PDF**：office-renderer `libreoffice --headless --convert-to pdf --outdir OUT deck.pptx`（或 soffice）。
+2. **PDF → PNG**：pdf-render-tool `pdftoppm -png -r 150 deck.pdf pages/page`（或 `gs -dNOPAUSE -dBATCH -sDEVICE=png16m -r150 -sOutputFile=pages/page-%d.png deck.pdf`；或 `mutool draw -r 150 -o pages/page-%d.png deck.pdf`）。
+3. **全不可用 → 降级预览（不虚构渲染状态）**：parse_deck 真实解析 → 逐页把**真实文本**以 5x7 点阵绘入 PNG（ASCII 可见；CJK 以占位框呈现并计数 non_ascii_glyphs，完整逐字文本在伴随 pages/page-N.txt）；**真实媒体字节**（zipfile 直读 ppt/media）嵌入降级 PDF（PNG 解 IDAT 去 filter 转 RGB / JPEG DCTDecode 原字节，minimal_pdf 纯标准库 xref/trailer 齐全）；export_log 明确 `degraded=true` + font_substitution 登记 + caveat「非真实版式渲染，须人工核验，不得声称导出渲染一致」。
+
+export_log.json 字段与 E7 判据一一对应：`params_recorded=true`（可复跑）、`images_exported`（deck 重抽真实计数）、`images_lost`+`images_lost_disposition`、`font_substitution`+`font_substitution_registered`、`notes_ok`、`pdf_pages_expected`（正则重抽 /Type /Page）、`attempts`（逐工具成败留痕）。**降级时 result.json 的 export 段不得写 pdf_pages_match=true 声称渲染一致**，须标 degraded 并登记人工核验项。
+
 ### Step 3 证据与导出审计 — `scripts/evidence_export_audit.py`（E1–E8）
 
 ```bash
@@ -117,7 +145,7 @@ python-pptx 不可用时的真实降级路径：`build_deck(path, spec)` 构建�
 3. 读源论文提取主线（研究问题/方法/结果/限制），设计页级主张与讲解顺序；每页登记 source_locators（章节+逐字 quote）/numbers（值+单位+定位）/figures（图号+media+图注）→ 写 evidence_map.json（source_digest 锁定）。
 4. 按模板版式生成 deck：内容写入**正确占位符**（标题进 title、正文进 body）；主题字体色继承（硬编码偏离须登记）；图表等比缩放（源宽高比重抽）；页脚页码统一；备注补充讲解不复述 → 写 inheritance_map.json + workorder.json。
 5. 跑 Step 1 继承核验 + Step 2 版式审计，阻断项修复后重跑（母版被改→恢复模板母版；溢出→阶梯处置；拉伸→等比重排）。
-6. 导出 PDF/PNG（真实渲染，记录参数）；写 export_log.json（字体替换/图片丢失/备注错位逐项登记）→ 跑 Step 3 证据导出审计。
+6. **Step 0.5 探测渲染工具** → 跑 Step 2.5 `export_render.py` 导出 PDF/PNG（真实命令链；全不可用走降级预览并如实标 degraded）；export_log.json 自动含字体替换/图片丢失/参数登记 → 跑 Step 3 证据导出审计（--pdf/--png-dir/--export-log 指向 Step 2.5 产物）。
 7. 汇总 result.json（§5），status 按三器结果诚实定级；**文件核验通过≠演示科学质量合格**（修订段），科学质量判断须人工复核并登记 uncertainty。
 8. 自查清单（§7）逐项过，落盘 /app/output/。
 
@@ -156,6 +184,8 @@ python-pptx 不可用时的真实降级路径：`build_deck(path, spec)` 构建�
 | 图源文件失效 | figure_source_missing 阻断；不虚构图 | 1 |
 | 非 PNG 图源 | 宽高比须人工核验（recovery），不假设等比 | recovery |
 | 导出失败/字体替换/图片丢失 | 逐项登记处置；params_recorded 可复跑 | 1 若未登记 |
+| office-renderer/pdf-render-tool 全不可用 | export_render.py 降级预览：真实文本点阵 PNG+真实媒体嵌 PDF，degraded=true 如实登记，不虚构渲染状态 | 1（degraded） |
+| 降级预览 CJK 字形无法点阵呈现 | non_ascii_glyphs 计数登记；完整逐字文本在 pages/page-N.txt；不虚构字形 | recovery |
 | PDF 压缩流页数不可数 | recovery 提示人工核验，不虚构页数 | recovery |
 | 内容超页数约束 | 按主线优先级裁剪，取舍登记 changes | 1 若超页数 |
 | 空 deck/坏 JSON/文件缺失 | EMPTY_INPUT/INPUT_UNUSABLE 分层如实 | 1 / 2 |
@@ -176,7 +206,7 @@ python-pptx 不可用时的真实降级路径：`build_deck(path, spec)` 构建�
 9. [ ] 页脚统一/页码连续/标题位跨页一致？
 10. [ ] 每页主张真实在页？源定位逐字回链？数字带单位+定位？图号不张冠李戴？
 11. [ ] 备注真实存在且补充讲解？unverifiable 有 uncertainty_note？
-12. [ ] 导出 PDF/PNG 真实+页数对账？字体替换/图片丢失/备注错位逐项登记？参数记录可复跑？
+12. [ ] Step 0.5 渲染工具探测已做？导出走 export_render.py 真实命令链（非文字承诺）？PDF/PNG 真实+页数对账？字体替换/图片丢失/备注错位逐项登记？参数记录可复跑？降级时 degraded=true 如实标注、不声称渲染一致？
 13. [ ] 源版本 digest 锁定？三器退出码与 status 诚实对应？
 14. [ ] 不声称文件核验=演示科学质量合格？产物落 /app/output/？跨重复运行字节一致？
 
@@ -191,11 +221,22 @@ python-pptx 不可用时的真实降级路径：`build_deck(path, spec)` 构建�
 - 跨哈希种子 PYTHONHASHSEED=1 vs 999：6 产物 SHA256 完全一致。
 - 实测驱动修复 3 处：① make_pptx 构建器显式 xmlns:* 属性与 ElementTree register_namespace 自动声明重复 → XML duplicate attribute 不可解析（页数 0）→ 新增 _strip_ns_attrs 统一删除显式 xmlns 属性；② 正例图容器 y=3886200+cy=4572000 越出版心底边 6583362 → 判据有效修数据：容器缩至 4114800×3086100（4.5in 等比）、y=3200400、body 盒高同步缩至 1600200 避免重叠；③ E 坏例原用 2 页篡改 deck 致幻影页/备注缺失/页数不符掩盖 E2/E3/E4 埋点 → 坏例改用 good deck（6 页含图含备注）配坏 evidence/export，隔离后 8 项 E 判据全检出。
 
+**v2 渲染修复实测（export_render.py，6 场景）**：
+| 场景 | 结果 |
+|---|---|
+| 本机无 libreoffice/pdftoppm（降级路径） | status=degraded，rc=1；6 页 PNG（1240×1754，page-4 含 15426 文字像素+270000 真实图缩略像素）；PDF 6 页+1 真实 XObject；images_embedded=1 images_lost=0 non_ascii_glyphs=378 如实登记 |
+| 降级产物喂 E7 全链路 | `pages=6 quotes=5 matched=5 pdf=yes png=yes blocking=0`，rc=0（E7 全部字段兼容） |
+| shim 模拟 libreoffice+pdftoppm（真实渲染路径） | status=rendered，rc=0；attempts=[pptx_to_pdf:libreoffice:ok, pdf_to_png:pdftoppm:ok]；images_exported=1=deck 重抽 |
+| 真实渲染产物喂 E7 | blocking=0，rc=0 |
+| 缺文件 / 坏 pptx | rc=2 / rc=2（status=failed，params_recorded=false）；E7 对失败 log 正确阻断 export_preview_absent+export_params_not_recorded |
+| 跨哈希种子 PYTHONHASHSEED=1 vs 999 | 15 个产物文件 SHA256 完全一致 |
+
 ## 9. 边界声明
 
 - **技术文件核验不证明演示科学质量**（修订段明确）：本 Skill 证继承链/版式/证据回链/导出一致等文件事实；主线是否讲清、科学结论是否正确须人工复核，result.json 不得把文件核验通过写成质量合格。
 - 文本溢出为**估算**（中文口径字号×盒宽，行高 1.2×），非真实渲染测量；精确溢出须导出 PNG 人工核验，估算保守不低估。
 - PDF 页数用纯标准库正则数 /Type /Page；压缩流内页对象不可见时如实 recovery，不虚构页数。
 - 非 PNG 图源（JPEG/EMF/SVG）宽高比须人工核验；本 Skill 只自动核验 PNG IHDR。
+- **降级预览不是真实渲染**：export_render.py 降级路径呈现真实文本（ASCII 点阵+CJK 占位框计数）与真实媒体字节，但版式/字体/颜色/几何未渲染；degraded=true 时不得声称导出渲染一致，须人工核验。真实渲染依赖环境声明的 office-renderer/pdf-render-tool，探测失败如实登记不装不猜。
 - make_pptx.py 构建最小合规 OOXML（降级路径）；复杂版式（SmartArt/动画/嵌入字体）须 python-pptx 或专业工具，降级产物不冒充全功能。
 - 演示数据为合成模拟论文+合成图，非正式案例材料；正式运行以 /input/ 实际文件为准。

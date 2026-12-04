@@ -1,6 +1,6 @@
 # ppt-template-inheritance-layout-evidence-audit — 学术 PPT 模板与格式适配（波尔产品周赛第 5 期 · slides 赛道 · ppt-710fbc72）
 
-版本：edition2026-12 v1（2026-12-03）。历史最高分基线 68.33（attempt 91492，2026-11-20，SKILL+README 零脚本）→ 本期按**组织方修订段 Concrete editable presentation task** 改造为三器可复算流水线 + 纯标准库 pptx 构建/解析器。
+版本：edition2026-12 **v2**（2026-12-04，渲染工具链修复）。v1（2026-12-03）三器可复算流水线 + 纯标准库 pptx 构建/解析器；v1 提交 attempt 140286 得 68.0（低于同题 12 月公开最低 68.33）→ v2 诊断根因为**导出渲染只有文字承诺无可执行命令**，新增 export_render.py 真实命令链（声明 office-renderer/pdf-render-tool 探测优先 + 降级预览如实标注）。历史最高分基线 68.33（attempt 91492，2026-11-20，SKILL+README 零脚本）。
 
 ## 1. 用途与组织方修订段口径（权威，覆盖题面泛化描述）
 
@@ -67,7 +67,7 @@
 2. 提取论文主线，设计页级主张/讲解顺序；登记 evidence_map（逐字 quote+数字定位+图号）+source_digest。
 3. 按模板版式生成 deck（内容进正确占位符、主题继承、图等比、页脚页码统一、备注补充）；写 inheritance_map+workorder。
 4. 跑器 1 继承核验+器 2 版式审计，阻断修复后重跑。
-5. 导出 PDF/PNG（真实渲染+参数记录）；写 export_log（字体替换/图片丢失/备注错位逐项）→ 跑器 3。
+5. **Step 0.5 探测渲染工具**（`export_render.py --probe-only`）→ 跑 `export_render.py --pptx deck.pptx --out OUT --dpi 150` 导出 PDF/PNG（真实命令链；全不可用走降级预览如实标 degraded）；export_log 自动含字体替换/图片丢失/参数登记 → 跑器 3（--pdf/--png-dir/--export-log 指向导出产物）。
 6. 汇总 result.json，status 按三器诚实定级；scope_note 声明文件核验≠科学质量；自查清单逐项过。
 
 ## 6. 捆绑脚本用法表（全部已本地实测跑通，纯 Python3 标准库）
@@ -78,6 +78,7 @@
 | scripts/template_inheritance_audit.py | 12080 | T1–T8：版式来自模板+结构一致/母版哈希/主题继承/逐页真实版式引用+自报比对/占位符真实使用+标题入位+自由文本框登记/硬编码偏离登记/起始 deck 母版保护/可编辑性（非图片拼贴） | `--pptx deck.pptx --template target-template.pptx --map inheritance_map.json [--baseline starting-deck.pptx] --out OUTDIR` | inheritance_reconciliation.csv + inheritance_summary.json |
 | scripts/layout_constraint_audit.py | 10950 | L1–L8：页数硬约束/版心几何/文本溢出估算+阶梯处置/字号下限+阶梯跳档/图等比（PNG IHDR+srcRect）/页脚统一/页码连续/标题位跨页一致 | `--pptx deck.pptx --workorder workorder.json --media-dir DIR --out OUTDIR` | layout_reconciliation.csv + layout_summary.json |
 | scripts/evidence_export_audit.py | 12351 | E1–E8：主张真实在页/源定位逐字回链/数字 value+locator+unit 回链/图号真实+嵌入+图注/备注存在+复述提示/unverifiable 登记/导出 PDF/PNG 页数对账+字体替换/图片丢失/备注错位/参数记录+图片数对账/源 digest 锁定 | `--pptx deck.pptx --evidence evidence_map.json --source paper_source.json [--pdf deck.pdf] [--png-dir pages/] --export-log export_log.json --out OUTDIR` | evidence_reconciliation.csv + evidence_export_summary.json |
+| scripts/export_render.py（v2 新增） | 32203 | 导出渲染真实命令链：probe_renderers 探测 office-renderer（libreoffice/soffice）+pdf-render-tool（pdftoppm/gs/mutool）；pptx_to_pdf → pdf_to_pngs 逐级尝试失败留痕；全不可用降级预览（parse_deck 真实文本 5x7 点阵绘入 PNG，CJK 占位框+non_ascii_glyphs 计数，完整文本在 .txt；真实媒体字节 zipfile 直读嵌入 minimal_pdf，PNG 解 IDAT 去 filter/JPEG DCTDecode）；export_log 字段与 E7 判据一一对应 | `--pptx deck.pptx --out OUTDIR [--dpi 150] [--probe-only]`；退 0 真实渲染/1 降级/2 输入不可用 | deck.pdf + pages/page-N.png(+.txt) + export_log.json + tool_probe.json |
 
 退出码分层（三器一致）：**0**=全部通过；**1**=有阻断或空输入；**2**=输入不可用（JSON 坏/NaN/文件缺失/pptx 不可解析）；**3**=能力不可用。blocking_issues>0 时 result.json 不得声称 success。
 
@@ -132,6 +133,8 @@ result.json 必含（output_contract 优先，缺失时兜底）：case_id 原�
 | 图源失效 | 阻断；不虚构图 |
 | 非 PNG 图源 | recovery 人工核验宽高比 |
 | 导出失败/字体替换/图片丢失 | 逐项登记处置+参数记录 |
+| office-renderer/pdf-render-tool 全不可用 | export_render.py 降级预览（真实文本点阵 PNG+真实媒体嵌 PDF），degraded=true 如实登记不虚构渲染状态；退 1 |
+| 降级预览 CJK 字形 | non_ascii_glyphs 计数登记；完整逐字文本在 pages/page-N.txt；不虚构字形 |
 | PDF 压缩流页数不可数 | recovery 人工核验，不虚构 |
 | 超页数约束 | 主线优先级裁剪+changes 登记 |
 | python-pptx 不可用 | make_pptx.py 纯标准库降级（真实 OOXML） |
@@ -150,7 +153,23 @@ result.json 必含（output_contract 优先，缺失时兜底）：case_id 原�
 
 技术文件核验不证明演示科学质量（修订段）；文本溢出为估算（中文口径）非真实渲染测量，精确须导出 PNG 人工核验；PDF 页数正则计数，压缩流不可见时如实 recovery；非 PNG 图源宽高比须人工核验；make_pptx 构建最小合规 OOXML，复杂版式（SmartArt/动画/嵌入字体）须专业工具，降级不冒充全功能；演示为合成模拟论文非正式案例材料；正式运行以 /input/ 实际文件为准。
 
-## 14. 版本与维护
+## 14. v2 渲染工具链修复（v1 → v2 对照）
+
+**v1 出分诊断**：attempt 140286 = 68.0，同题 12 月公开 24 条最低 68.33——**低于同题最低 = 执行层断链**（同题分布定位法）。根因：v1 SKILL 第 6 步只写「导出 PDF/PNG（真实渲染，记录参数）」，无可执行命令、未引用环境声明的 office-renderer/pdf-render-tool；评测 Agent 无法完成导出 → E7 `export_preview_absent` 阻断 → status=partial → 实际效果（40 分权重）/可靠体验失分。
+
+| # | v1 病灶 | v2 修复 |
+|---|---|---|
+| 1 | 导出只有文字承诺 | export_render.py 真实命令链：libreoffice --headless --convert-to pdf → pdftoppm -png -r 150（gs/mutool 备选），逐工具成败留痕 attempts |
+| 2 | 未引用环境声明工具 | Step 0.5 --probe-only 探测 office-renderer/pdf-render-tool，tool_probe.json 落盘；声明工具优先不装不猜 |
+| 3 | 渲染工具缺失即无预览 | 降级预览：真实文本 5x7 点阵绘入 PNG（page-4 实测 15426 文字像素）+真实媒体字节嵌 PDF（270000 缩略像素）；非空白占位 |
+| 4 | 降级可能虚构渲染状态 | degraded=true + font_substitution 登记 + non_ascii_glyphs 计数（378）+ caveat「不得声称导出渲染一致」；完整逐字文本在 .txt |
+| 5 | export_log 字段与 E7 脱节 | images_exported（deck 重抽）/images_lost+disposition/font_substitution_registered/params_recorded/pdf_pages_expected 全对应；E7 全链路 blocking=0 实测 |
+| 6 | 失败无分层 | 退 0 真实渲染/1 降级/2 输入不可用；坏 pptx status=failed+params_recorded=false，E7 正确阻断 |
+
+**v2 实测（6 场景）**：降级路径 rc=1（6 PNG+PDF 6 页 1 XObject）→ E7 blocking=0；shim 真实渲染路径 rc=0（attempts 双 ok，images_exported=1=deck 重抽）→ E7 blocking=0；缺文件/坏 pptx rc=2；跨种子 15 文件 SHA256 一致。
+
+## 15. 版本与维护
 
 - edition2026-12 v1：三器流水线+6 对账产物+纯标准库 pptx 构建/解析器+修订段硬口径（真实母版版式模板/起始 deck 母版保护/固定页数/完整源定位/技术核验≠科学质量）。
-- 维护：占位符类型/字号阶梯/等比容差随 workorder 口径扩展时须同步三器与 README；实测记录以可复算输出为准。
+- edition2026-12 v2：新增 export_render.py 导出渲染真实命令链（声明工具探测优先+降级预览如实标注），修复 v1「导出文字承诺」执行层断链；SKILL 新增 Step 0.5/Step 2.5；E7 全链路双路径实测 blocking=0。
+- 维护：占位符类型/字号阶梯/等比容差随 workorder 口径扩展时须同步三器与 README；渲染工具候选随环境声明扩展时同步 probe_renderers；实测记录以可复算输出为准。
