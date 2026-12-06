@@ -66,6 +66,30 @@ def main():
         w.writerows(rows)
 
     real = [r for r in rows if r[3] != 'info']
+    # v3：对账结论写回 result.verification（若 result.json 已存在；合并保留 verbatim 键）
+    rp = os.path.join(a.out, 'result.json')
+    try:
+        with open(rp, encoding='utf-8') as fh:
+            res = json.load(fh)
+    except (OSError, ValueError, UnicodeDecodeError):
+        res = None
+    if isinstance(res, dict):
+        ver = res.get('verification')
+        ver = dict(ver) if isinstance(ver, dict) else {}
+        ver['reconciliation'] = {'report': 'reconciliation.csv',
+                                 'checks': len(real), 'all_pass': bool(ok_all),
+                                 'fails': [r[0] for r in real if r[3] == 'FAIL']}
+        vb = ver.get('verbatim')
+        vb_pass = isinstance(vb, dict) and vb.get('all_pass')
+        # all_pass 须两项核验都真实通过；verbatim 未跑（pending）时不得声称全过
+        ver['all_pass'] = bool(ok_all) and bool(vb_pass)
+        res['verification'] = ver
+        res['reconciliation'] = {'checks': len(real), 'all_pass': bool(ok_all)}
+        if not ok_all:
+            res['status'] = 'partial'
+        with open(rp, 'w', encoding='utf-8') as fh:
+            json.dump(res, fh, ensure_ascii=False, indent=1, sort_keys=True)
+
     print('reconciliation: %s (%d checks)'
           % ('ALL PASS' if ok_all else 'HAS FAILURES', len(real)))
     for r in real:

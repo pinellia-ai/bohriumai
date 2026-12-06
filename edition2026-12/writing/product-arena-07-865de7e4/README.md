@@ -142,6 +142,8 @@ tools={latexmk:absent, pdflatex:absent, xelatex:absent, ...}
 
 `result.json` = case.json `output_contract` 全部字段（原样）+ `case_id`（原样）+ `project` + **`precheck_measured`** + **`build`**（含 status/provenance/converged/undefined_at_end/pdf_pages）+ `errors_fixed`（逐条根因+验证）+ `content_checks` + **`reproducibility`** + `deliverables` + `reconciliation` + `gaps/uncertainty_notes/changes`。
 
+**v3 起由脚本确定性组装（agent 不手拼）**：`tex_precheck.py` 落盘 result.json（precheck 实测 + 统一约定四件 sources/uncertainty/changes/case_id）；`build_verify.py` 合并编译结论并刷新契约四字段（无 TeX 时 build.status=not_compiled 诚实落盘，exit 3）；`reconcile.py` 写回 verification.reconciliation；总 all_pass 须 precheck/build/reconciliation 三项都真实通过。早期失败 `_early_blocked` 诚实落盘。
+
 ## 异常速查
 
 | 情况 | 处置 |
@@ -170,3 +172,6 @@ tools={latexmk:absent, pdflatex:absent, xelatex:absent, ...}
 ## 版本
 
 第 5 期（edition 2026-12）改造版。基线为历史最高分 **61.3333** 的包：89 行 SKILL.md + README，**零可运行脚本**，四问全是"应该逐条定位根因""应该多轮收敛""应该可重复构建"的描述性要求，无任何可执行检查与真实产物。本期新增 `tex_precheck.py`（11 类静态检查）+ `build_verify.py`（真实编译闭环 + 13 类日志根因 + 可复现验证）+ `reconcile.py`，实测中发现并修复 **4 处真实缺陷**。自查清单见 SKILL.md §6（18 条）。
+
+- v1（2026-12-03）：三脚本改造版，attempt 139906 出分 61.67（同题 min 66 / med 70）——脚本能跑但 result.json 靠 agent 手拼，统一约定字段不完整。
+- **v3（2026-12-06）：result.json 脚本确定性组装**——precheck 落盘统一约定四件（sources/uncertainty/changes/case_id 自动发现）+ precheck_measured/issues 全量内嵌；build_verify 合并编译结论 + 刷新契约（reproducibility.json 等 build 产物此时才存在）；无 TeX 诚实 not_compiled（exit 3）+ reproduction_recipe；reconcile 写回 verification；早期失败 blocked 落盘。实测：正例 precheck ALL PASS（仅 1 条合理 warning）+ 无 TeX 诚实降级链 rc=0/3/1 分层；坏例 8 error 全检出（T01/T02/T06 等）status=partial；logfixture 根因分类 6 错误 + 6 警告正确归属文件:行号；带 case.json 契约 4/4 satisfied；跨种子 10 文件字节一致。

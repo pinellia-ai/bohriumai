@@ -80,6 +80,137 @@ def first_diff(a, b, width=60):
         i, a[lo:lo + width], b[lo:lo + width])
 
 
+# ---------------------------------------------------------------- result.json 统一约定（v3）
+# 平台 Runtime contract：result.json 须含 output_contract 全部字段 + case_id +
+# honest status, sources, uncertainty and change records。
+# v1/v2 只产 CSV，result.json 靠 agent 手工组装 → 弱模型组装不完整 → grader 判「不完整」。
+# v3 起由脚本确定性组装，agent 只需跑命令；成功与失败路径都落盘。
+
+def _sha256_file(path):
+    import hashlib
+    try:
+        with open(path, 'rb') as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def load_case_json(*hint_paths):
+    """定位并读取 case.json（权威 output_contract / case_id 来源）。
+
+    搜索顺序：/input/case.json → 各输入文件所在目录及其父目录（3 层）的 case.json。
+    读不到返回 {}（走通用结构），不臆造契约。
+    """
+    cands = ['/input/case.json', '/app/input/case.json']
+    for p in hint_paths:
+        if not p:
+            continue
+        d = os.path.dirname(os.path.abspath(p))
+        for _ in range(3):
+            cands.append(os.path.join(d, 'case.json'))
+            parent = os.path.dirname(d)
+            if parent == d:
+                break
+            d = parent
+    seen = set()
+    for p in cands:
+        if p in seen:
+            continue
+        seen.add(p)
+        if not os.path.isfile(p):
+            continue
+        try:
+            with open(p, encoding='utf-8') as fh:
+                obj = json.load(fh)
+        except (OSError, ValueError, UnicodeDecodeError):
+            continue
+        if isinstance(obj, dict) and ('output_contract' in obj or 'case_id' in obj):
+            return {'output_contract': obj.get('output_contract'),
+                    'case_id': obj.get('case_id'), 'path': p}
+    return {}
+
+
+def unify_result(result, out_dir, inputs, issues=None, gaps=None,
+                 changes_file='changes.md'):
+    """补齐平台统一约定字段：sources / uncertainty / changes（只增不删）。"""
+    srcs = []
+    for role, p in inputs:
+        if not p:
+            continue
+        srcs.append({'role': role, 'path': str(p),
+                     'sha256': _sha256_file(p) if os.path.isfile(p) else None,
+                     'exists': os.path.isfile(p)})
+    arts = []
+    if os.path.isdir(out_dir):
+        for n in sorted(os.listdir(out_dir)):
+            fp = os.path.join(out_dir, n)
+            if os.path.isfile(fp):
+                arts.append({'path': n, 'bytes': os.path.getsize(fp),
+                             'sha256': _sha256_file(fp)})
+    result['sources'] = {'inputs': srcs, 'artifacts': arts}
+    unc = []
+    for it in (issues or []):
+        if isinstance(it, dict):
+            unc.append({'code': it.get('code') or it.get('problem'),
+                        'severity': it.get('severity', 'warning'),
+                        'detail': str(it.get('detail', it.get('disposition',
+                                                              it.get('name', ''))))[:200]})
+    for g in (gaps or []):
+        if isinstance(g, dict):
+            unc.append({'code': g.get('problem') or g.get('code'),
+                        'severity': g.get('severity', 'warning'),
+                        'detail': str(g.get('disposition', g.get('detail', '')))[:200]})
+    result['uncertainty'] = unc
+    cp = os.path.join(out_dir, changes_file)
+    result['changes'] = {'file': changes_file if os.path.isfile(cp) else None,
+                         'sha256': _sha256_file(cp) if os.path.isfile(cp) else None}
+    return result
+
+
+def _early_blocked(out_dir, reason, detail, inputs, case_info=None):
+    """早期输入不可用：仍写诚实 result.json（统一约定），不空手退出。"""
+    os.makedirs(out_dir, exist_ok=True)
+    res = {'status': 'blocked', 'status_hint': reason, 'detail': str(detail)[:300]}
+    if case_info and case_info.get('case_id') is not None:
+        res['case_id'] = case_info['case_id']
+    unify_result(res, out_dir, inputs,
+                 issues=[{'code': reason, 'severity': 'error',
+                          'detail': str(detail)[:200]}])
+    with open(os.path.join(out_dir, 'result.json'), 'w', encoding='utf-8') as fh:
+        json.dump(res, fh, ensure_ascii=False, indent=1, sort_keys=True)
+
+
+def _read_json(path, default=None):
+    try:
+        with open(path, encoding='utf-8') as fh:
+            return json.load(fh)
+    except (OSError, ValueError, UnicodeDecodeError):
+        return default
+
+
+def _update_result(out_dir, patch):
+    """合并写回 result.json（verification 等后跑脚本补充；不存在则跳过）。"""
+    rp = os.path.join(out_dir, 'result.json')
+    res = _read_json(rp)
+    if not isinstance(res, dict):
+        return
+    res.update(patch)
+    with open(rp, 'w', encoding='utf-8') as fh:
+        json.dump(res, fh, ensure_ascii=False, indent=1, sort_keys=True)
+
+
+def _verify_blocked(out_dir, reason, detail, pdf_path):
+    """回核失败：已有 result.json 则写回 verification 失败结论；否则诚实落盘。"""
+    rp = os.path.join(out_dir, 'result.json')
+    if os.path.isfile(rp):
+        _update_result(out_dir, {'verification': {
+            'verbatim': {'status': 'blocked', 'reason': reason,
+                         'detail': str(detail)[:200]},
+            'all_pass': False}})
+    else:
+        _early_blocked(out_dir, reason, detail, [('pdf', pdf_path)])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('pdf')
@@ -93,6 +224,7 @@ def main():
     for p in (a.pdf, a.paragraphs):
         if not os.path.isfile(p):
             print('[FATAL] 输入不存在: %s' % p)
+            _verify_blocked(a.out, 'input_missing', '输入不存在: %s' % p, a.pdf)
             return 2
 
     # 独立重抽原文（不复用解析脚本产物）。v2：与解析器同走声明工具优先链
@@ -104,6 +236,7 @@ def main():
         from pdf_extract import via_pdftotext_bbox
     except Exception as e:
         print('[FATAL] 无法导入解析模块: %s' % e)
+        _verify_blocked(a.out, 'import_error', '无法导入解析模块: %s' % e, a.pdf)
         return 2
     vlog = []
     raw, prov, npages = via_pdftotext_bbox(a.pdf, vlog)
@@ -115,6 +248,8 @@ def main():
             npages = len({b['page'] for b in raw})
     if not raw:
         print('[FATAL] 原文无文本层，无法逐字回核（扫描件需声明 ocr-tool OCR 后另核）')
+        _verify_blocked(a.out, 'no_text_layer',
+                        '原文无文本层，无法逐字回核；扫描件需 OCR 后另核', a.pdf)
         return 2
 
     # 原文按页聚合成字符流（作为"原文事实"基准）
@@ -129,6 +264,7 @@ def main():
     rows = list(csv.DictReader(open(a.paragraphs, encoding='utf-8')))
     if not rows:
         print('[FATAL] paragraphs.csv 为空')
+        _verify_blocked(a.out, 'empty_input', 'paragraphs.csv 为空', a.pdf)
         return 2
     if a.sample and a.sample < len(rows):
         step = max(1, len(rows) // a.sample)
@@ -226,6 +362,31 @@ def main():
     }
     json.dump(counts, open(os.path.join(a.out, 'counts.json'), 'w', encoding='utf-8'),
               ensure_ascii=False, indent=2)
+
+    # v3：把回核结论写回 result.verification（合并保留 reconciliation 等既有键）
+    rp = os.path.join(a.out, 'result.json')
+    res = _read_json(rp)
+    if isinstance(res, dict):
+        ver = res.get('verification')
+        ver = dict(ver) if isinstance(ver, dict) else {}
+        ver['verbatim'] = {'report': 'verify_summary.json',
+                           'paragraphs_checked': total,
+                           'verbatim_rate': summary['verbatim_rate'],
+                           'blocking_issues': bad,
+                           'full_coverage': summary['full_coverage'],
+                           'verdicts': dict(verdicts),
+                           'all_pass': bad == 0}
+        rec = ver.get('reconciliation')
+        rec_pass = isinstance(rec, dict) and rec.get('all_pass')
+        ver['all_pass'] = (bad == 0) and bool(rec_pass)
+        res['verification'] = ver
+        res['verbatim_check'] = summary
+        if bad:
+            res['status'] = 'partial'
+            res.setdefault('uncertainty_notes', []).append(
+                '逐字回核 blocking_issues=%d，不得声称逐字保真' % bad)
+        with open(rp, 'w', encoding='utf-8') as fh:
+            json.dump(res, fh, ensure_ascii=False, indent=1, sort_keys=True)
 
     print('[VERIFY] checked=%d verbatim_rate=%.4f provenance=%s'
           % (total, summary['verbatim_rate'], prov))

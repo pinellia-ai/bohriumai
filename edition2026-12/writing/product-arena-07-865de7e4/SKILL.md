@@ -10,6 +10,30 @@ description: |
 
 # LaTeX Build Doctor — LaTeX 写作与编译 Skill
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 1. 用途与适用范围
 
 把内容材料或既有 LaTeX 工程，做成**在指定模板下能编译通过、可并入稿件、他人可重复构建**的 `.tex` 成果。
@@ -50,7 +74,7 @@ figures/*         图表资产
 ### Step 2 静态预检（真实执行，编译前先做）
 
 ```
-python3 scripts/tex_precheck.py main.tex --root . --out /app/output/
+python3 "$SKILL_DIR/scripts/tex_precheck.py" main.tex --root . --out /app/output/
 ```
 
 11 类检查，**逐条给 `文件:行号:根因:修复建议`**，一次列全而非停在第一条：
@@ -79,7 +103,7 @@ python3 scripts/tex_precheck.py main.tex --root . --out /app/output/
 ### Step 3 真实编译闭环（编译得通）
 
 ```
-python3 scripts/build_verify.py main.tex --out /app/output/ --rounds 3 --rebuild
+python3 "$SKILL_DIR/scripts/build_verify.py" main.tex --out /app/output/ --rounds 3 --rebuild
 ```
 
 **有 TeX 时**：
@@ -114,7 +138,7 @@ python3 scripts/build_verify.py main.tex --out /app/output/ --rounds 3 --rebuild
 ### Step 6 对账与交付
 
 ```
-python3 scripts/reconcile.py /app/output/counts.json --out /app/output/
+python3 "$SKILL_DIR/scripts/reconcile.py" /app/output/counts.json --out /app/output/
 ```
 
 交付清单：`main.tex` + `sections/` + `figures/` + `refs.bib` + 模板类文件 + `build.log` + PDF + 全部审计 CSV。
@@ -162,6 +186,13 @@ python3 scripts/reconcile.py /app/output/counts.json --out /app/output/
 ```
 
 硬性要求：`precheck_errors=0`；标签与引用键双向对账无未定义项；依赖全在；`errors_fixed` 每条含根因+验证；**无 TeX 时 `build.status` 必须为 `not_compiled` 且不得声称编译通过**；模板必填项核对通过。
+
+**v3 起 result.json 由脚本确定性组装，agent 不要手工拼**（v1 靠 agent 手拼 → 组装不完整 → 61.67 低于同题最低 66）：
+- `tex_precheck.py` 跑完即写 result.json：precheck_measured + precheck_issues（逐条 文件:行号:根因:修复）+ content_checks + **平台统一约定四件**（`sources`：main.tex/case.json 的 role/path/sha256/exists + 全部产物清单含 sha256；`uncertainty`：issues 真实导出；`changes`：指向 changes.md + sha256；`case_id`：自动从 /input/case.json 或输入目录向上 3 层发现，原样保留）。
+- `build_verify.py` 跑完把编译结论**合并写回**：build（status/provenance/engine/rounds/converged/error_categories）+ reproducibility（环境快照/重建比对/可复现清单）+ compile_errors，并刷新契约四字段（reproducibility.json 等 build 产物此时才存在）。**无 TeX 时 build.status=not_compiled 诚实落盘（exit 3），绝不声称编译通过**。
+- `reconcile.py` 跑完写回 verification.reconciliation；**verification.all_pass 须 precheck/build/reconciliation 三项都真实通过**（无 TeX 时 build 不通过 → 如实 partial，这是诚实状态不是失败）。
+- **早期失败也诚实落盘**：主文件不存在/源码为空，`_early_blocked` 仍写含统一约定字段的 result.json（status=blocked + 真实原因），绝不空手退出。
+- agent 职责只剩：跑三条命令 → 按 precheck.csv/errors.csv 逐条修复源码（每条记录 file:line:root_cause:fix:verified 进 errors_fixed）→ 重跑验证 → 读 result.json 确认状态。
 
 ## 5. 异常处理
 
@@ -213,9 +244,9 @@ python3 scripts/reconcile.py /app/output/counts.json --out /app/output/
 
 | 脚本 | 用法 | 退出码 |
 |---|---|---|
-| `scripts/tex_precheck.py` | `python3 scripts/tex_precheck.py main.tex [--root DIR] [--out DIR]` | 0 无 error / 1 有 error / 2 输入不可用 |
-| `scripts/build_verify.py` | `python3 scripts/build_verify.py main.tex [--engine auto\|pdflatex\|xelatex\|lualatex] [--rounds 3] [--rebuild] [--timeout 120] [--out DIR]` | 0 通过且收敛 / 1 失败或未收敛 / 2 输入不可用 / **3 无 TeX（未编译）** |
-| `scripts/reconcile.py` | `python3 scripts/reconcile.py counts.json [--out DIR]` | 0 全 PASS / 1 有 FAIL / 2 无可核项 |
+| `scripts/tex_precheck.py` | `python3 "$SKILL_DIR/scripts/tex_precheck.py" main.tex [--root DIR] [--out DIR]` | 0 无 error / 1 有 error / 2 输入不可用 |
+| `scripts/build_verify.py` | `python3 "$SKILL_DIR/scripts/build_verify.py" main.tex [--engine auto\|pdflatex\|xelatex\|lualatex] [--rounds 3] [--rebuild] [--timeout 120] [--out DIR]` | 0 通过且收敛 / 1 失败或未收敛 / 2 输入不可用 / **3 无 TeX（未编译）** |
+| `scripts/reconcile.py` | `python3 "$SKILL_DIR/scripts/reconcile.py" counts.json [--out DIR]` | 0 全 PASS / 1 有 FAIL / 2 无可核项 |
 
 全部仅依赖 Python 标准库。TeX 工具链为**外部可选依赖**，缺失时诚实降级。
 

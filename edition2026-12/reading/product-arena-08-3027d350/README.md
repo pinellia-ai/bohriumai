@@ -102,6 +102,8 @@
 
 `result.json` = case.json `output_contract` 全部字段（原样）+ `case_id`（原样）+ `document` + `sections` + `paragraphs`（含 `locator`）+ `tables`（单元格坐标 + `inferred`）+ `formulas` + `ocr_notes` + `extraction_rules` + **`parse_measured`**（全部脚本实测计数）+ **`verbatim_check`**（`verbatim_rate` / `verdicts` / `blocking_issues` / `full_coverage`）+ `deliverables` + `reconciliation` + `gaps/uncertainty_notes/changes`。
 
+**v3 起由脚本确定性组装（agent 不手拼）**：`pdf_layout_parse.py` 落盘 result.json（结构化内容全量内嵌 + 统一约定四件 sources/uncertainty/changes/case_id）；`verbatim_verify.py`/`reconcile.py` 跑完写回 `verification`（两项都 all_pass 才总 all_pass=true）；早期失败 `_early_blocked` 诚实落盘 status=blocked。契约存在时逐键核对 contract_required/satisfied/missing，不造空壳。
+
 ## 异常速查
 
 | 情况 | 处置 |
@@ -148,3 +150,4 @@
 
 - v1（2026-12-03）：基线零脚本→三脚本（pdf_layout_parse/verbatim_verify/reconcile），四问落成可复算产物，修复 9 处缺陷。attempt 139825。
 - **v2（2026-12-04）：工具链修复版**——新增 pdf_extract.py（声明工具优先链+探测+run_log），pdf_layout_parse/verbatim_verify 接入三路径，OCR 真实命令。自查清单见 SKILL.md §6。
+- **v3（2026-12-06）：result.json 脚本确定性组装**——v2 出分 26.0（低于 v1 48.67 与同题最低 71）：三路径链增加复杂度，弱模型 agent 预算耗在探测上，手拼 result.json 更不完整 → grader「did not find a complete solution」。v3 把组装下沉到脚本：主脚本落盘统一约定四件 + 全量结构化内容内嵌；回核/对账写回 verification；早期失败诚实落盘；契约逐键核对（changes.md 先写再核、result.json 必然满足、build 后刷新）。实测：三步链 verbatim_rate=1.0000（30/30 exact）+ reconcile ALL PASS + verification.all_pass=true；坏段落 blocking=2 → status=partial；缺 PDF/无文本层 → blocked 落盘；带 case.json 契约 satisfied=3/missing=1（ghost 项如实 missing）；跨种子 15 文件字节一致；包根/scripts 双入口产物一致。

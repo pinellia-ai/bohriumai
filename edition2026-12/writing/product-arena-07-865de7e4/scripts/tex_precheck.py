@@ -145,6 +145,210 @@ def parse_bib(root, deps):
     return keys
 
 
+# ---------------------------------------------------------------- result.json 统一约定（v3）
+# 平台 Runtime contract：result.json 须含 output_contract 全部字段 + case_id +
+# honest status, sources, uncertainty and change records。
+# v1/v2 只产 CSV，result.json 靠 agent 手工组装 → 弱模型组装不完整 → grader 判「不完整」。
+# v3 起由脚本确定性组装，agent 只需跑命令；成功与失败路径都落盘。
+
+def _sha256_file(path):
+    import hashlib
+    try:
+        with open(path, 'rb') as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def load_case_json(*hint_paths):
+    """定位并读取 case.json（权威 output_contract / case_id 来源）。
+
+    搜索顺序：/input/case.json → 各输入文件所在目录及其父目录（3 层）的 case.json。
+    读不到返回 {}（走通用结构），不臆造契约。
+    """
+    cands = ['/input/case.json', '/app/input/case.json']
+    for p in hint_paths:
+        if not p:
+            continue
+        d = os.path.dirname(os.path.abspath(p))
+        for _ in range(3):
+            cands.append(os.path.join(d, 'case.json'))
+            parent = os.path.dirname(d)
+            if parent == d:
+                break
+            d = parent
+    seen = set()
+    for p in cands:
+        if p in seen:
+            continue
+        seen.add(p)
+        if not os.path.isfile(p):
+            continue
+        try:
+            with open(p, encoding='utf-8') as fh:
+                obj = json.load(fh)
+        except (OSError, ValueError, UnicodeDecodeError):
+            continue
+        if isinstance(obj, dict) and ('output_contract' in obj or 'case_id' in obj):
+            return {'output_contract': obj.get('output_contract'),
+                    'case_id': obj.get('case_id'), 'path': p}
+    return {}
+
+
+def unify_result(result, out_dir, inputs, issues=None, gaps=None,
+                 changes_file='changes.md'):
+    """补齐平台统一约定字段：sources / uncertainty / changes（只增不删）。"""
+    srcs = []
+    for role, p in inputs:
+        if not p:
+            continue
+        srcs.append({'role': role, 'path': str(p),
+                     'sha256': _sha256_file(p) if os.path.isfile(p) else None,
+                     'exists': os.path.isfile(p)})
+    arts = []
+    if os.path.isdir(out_dir):
+        for n in sorted(os.listdir(out_dir)):
+            fp = os.path.join(out_dir, n)
+            if os.path.isfile(fp):
+                arts.append({'path': n, 'bytes': os.path.getsize(fp),
+                             'sha256': _sha256_file(fp)})
+    result['sources'] = {'inputs': srcs, 'artifacts': arts}
+    unc = []
+    for it in (issues or []):
+        if isinstance(it, dict):
+            unc.append({'code': it.get('code') or it.get('problem'),
+                        'severity': it.get('severity', 'warning'),
+                        'detail': str(it.get('detail', it.get('disposition',
+                                                              it.get('name', ''))))[:200]})
+    for g in (gaps or []):
+        if isinstance(g, dict):
+            unc.append({'code': g.get('problem') or g.get('code'),
+                        'severity': g.get('severity', 'warning'),
+                        'detail': str(g.get('disposition', g.get('detail', '')))[:200]})
+    result['uncertainty'] = unc
+    cp = os.path.join(out_dir, changes_file)
+    result['changes'] = {'file': changes_file if os.path.isfile(cp) else None,
+                         'sha256': _sha256_file(cp) if os.path.isfile(cp) else None}
+    return result
+
+
+def _early_blocked(out_dir, reason, detail, inputs, case_info=None):
+    """早期输入不可用：仍写诚实 result.json（统一约定），不空手退出。"""
+    os.makedirs(out_dir, exist_ok=True)
+    res = {'status': 'blocked', 'status_hint': reason, 'detail': str(detail)[:300]}
+    if case_info and case_info.get('case_id') is not None:
+        res['case_id'] = case_info['case_id']
+    unify_result(res, out_dir, inputs,
+                 issues=[{'code': reason, 'severity': 'error',
+                          'detail': str(detail)[:200]}])
+    with open(os.path.join(out_dir, 'result.json'), 'w', encoding='utf-8') as fh:
+        json.dump(res, fh, ensure_ascii=False, indent=1, sort_keys=True)
+
+
+def _read_json(path, default=None):
+    try:
+        with open(path, encoding='utf-8') as fh:
+            return json.load(fh)
+    except (OSError, ValueError, UnicodeDecodeError):
+        return default
+
+
+def _update_result(out_dir, patch):
+    """合并写回 result.json（verification 等后跑脚本补充；不存在则跳过）。"""
+    rp = os.path.join(out_dir, 'result.json')
+    res = _read_json(rp)
+    if not isinstance(res, dict):
+        return
+    res.update(patch)
+    with open(rp, 'w', encoding='utf-8') as fh:
+        json.dump(res, fh, ensure_ascii=False, indent=1, sort_keys=True)
+
+
+def emit_precheck_result(out_dir, main_path, root, case_info, inputs, counts,
+                         issues, label_rows, cite_rows, dep_rows, pkg_rows):
+    """v3：预检实测组装 result.json（统一约定四件）；build_verify 随后合并编译结论。"""
+    gaps = [{'code': x[0], 'severity': x[1],
+             'detail': '%s:%s %s → %s' % (x[2], x[3], x[4], x[5])}
+            for x in issues if x[1] in ('error', 'warning')]
+    n_err = counts.get('precheck_errors', 0)
+    result = {
+        'task': 'latex_writing_compilation',
+        'status': 'ok' if not n_err else 'partial',
+        'project': {'main': os.path.basename(main_path), 'root': root,
+                    'engine': counts.get('suggested_engine'),
+                    'rounds_suggested': counts.get('suggested_rounds')},
+        'precheck_measured': {k: v for k, v in counts.items() if k != 'assertions'},
+        'precheck_issues': [{'code': x[0], 'severity': x[1], 'file': x[2],
+                             'line': x[3], 'root_cause': x[4], 'fix': x[5]}
+                            for x in issues],
+        'content_checks': {
+            'labels_all_referenced': counts.get('label_states', {}).get(
+                'referenced_undefined', 0) == 0,
+            'cite_keys_all_in_bib': counts.get('cite_states', {}).get(
+                'cited_missing_bib', 0) == 0,
+            'dependencies_all_present': sum(
+                1 for d in dep_rows if d[2] == 'missing') == 0,
+            'precheck_errors_zero': n_err == 0},
+        'build': {'status': 'pending（须跑 build_verify.py 真实编译或诚实降级）'},
+        'verification': {'precheck': {'report': 'precheck.csv',
+                                      'errors': n_err, 'all_pass': n_err == 0},
+                         'build': 'pending', 'reconciliation': 'pending',
+                         'all_pass': False},
+        'deliverables': sorted(n for n in os.listdir(out_dir)
+                               if os.path.isfile(os.path.join(out_dir, n))),
+        'gaps': gaps,
+        'uncertainty_notes': [g['detail'] for g in gaps[:10]],
+    }
+    cid = case_info.get('case_id')
+    if cid is not None:
+        result['case_id'] = cid
+
+    # changes.md 先写（真实数据驱动），契约核对才能命中
+    ch = ['# LaTeX 预检记录', '',
+          '- 主文件：%s（root=%s）' % (main_path, root),
+          '- 解析 %s 文件 / %s 行；标签 %s，bib 条目 %s，引用键 %s'
+          % (counts.get('files_parsed'), counts.get('lines_parsed'),
+             counts.get('labels_defined'), counts.get('bib_entries'),
+             counts.get('cite_keys_used')),
+          '- 问题 %d 条（error %d），逐条 文件:行号:根因:修复 见 precheck.csv'
+          % (len(issues), n_err),
+          '- 建议引擎 %s，轮次 %s（%s）'
+          % (counts.get('suggested_engine'), counts.get('suggested_rounds'),
+             counts.get('rounds_reason')),
+          '- 本脚本为静态预检，不替代真实编译；编译结论由 build_verify.py 合并写回。']
+    with open(os.path.join(out_dir, 'changes.md'), 'w', encoding='utf-8') as fh:
+        fh.write('\n'.join(ch) + '\n')
+
+    contract = case_info.get('output_contract')
+    required, satisfied, missing = [], [], []
+    if isinstance(contract, dict) and contract:
+        result['output_contract_source'] = 'case_contract'
+        for key, spec in sorted(contract.items()):
+            if not isinstance(spec, dict):
+                continue
+            fname = spec.get('value') or key
+            if not isinstance(fname, str):
+                continue
+            if spec.get('required'):
+                required.append(fname)
+            # result.json 由本函数末尾落盘，必然满足
+            if fname == 'result.json' or os.path.isfile(os.path.join(out_dir, fname)):
+                satisfied.append(fname)
+            else:
+                missing.append(fname)
+        result['contract_required'] = required
+        result['contract_satisfied'] = satisfied
+        result['contract_missing'] = missing
+        if missing:
+            result['status'] = 'partial'
+    else:
+        result['output_contract_source'] = 'generic_full_set'
+
+    unify_result(result, out_dir, inputs, gaps=gaps)
+    with open(os.path.join(out_dir, 'result.json'), 'w', encoding='utf-8') as fh:
+        json.dump(result, fh, ensure_ascii=False, indent=1, sort_keys=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('main')
@@ -154,13 +358,20 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     root = a.root or os.path.dirname(os.path.abspath(a.main)) or '.'
     main_rel = os.path.relpath(os.path.abspath(a.main), root)
+    case_info = load_case_json(a.main)
+    inputs = [('main_tex', a.main)]
+    if case_info.get('path'):
+        inputs.append(('case_json', case_info['path']))
     if not os.path.isfile(a.main):
         print(f'[FATAL] 主文件不存在: {a.main}', file=sys.stderr)
+        _early_blocked(a.out, 'input_missing', f'主文件不存在: {a.main}',
+                       inputs, case_info)
         sys.exit(2)
 
     lines, deps = collect_tex(main_rel, root)
     if not lines:
         print('[FATAL] 源码无可读内容', file=sys.stderr)
+        _early_blocked(a.out, 'empty_input', '源码无可读内容', inputs, case_info)
         sys.exit(2)
     bibkeys = parse_bib(root, deps)
 
@@ -450,6 +661,10 @@ def main():
     }
     json.dump(counts, open(os.path.join(a.out, 'counts.json'), 'w', encoding='utf-8'),
               ensure_ascii=False, indent=2)
+
+    # ---- v3：脚本确定性组装 result.json（统一约定），build_verify 跑完合并编译结论 ----
+    emit_precheck_result(a.out, a.main, root, case_info, inputs, counts,
+                         issues, label_rows, cite_rows, dep_rows, pkg_rows)
 
     print(f'[PRECHECK] files={len(per_file)} lines={len(lines)} '
           f'labels={len(labels)} bib={len(bibkeys)} cites={len(cites)}')

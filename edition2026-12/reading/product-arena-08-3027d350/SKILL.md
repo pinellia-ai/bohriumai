@@ -9,6 +9,30 @@ description: |
 
 # PDF Structured Parser — 文献文档解析 Skill
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 1. 用途与适用范围
 
 三问：提得全（逐字提取，页眉页脚不混入）、排得对（多栏/跨页按原版面顺序）、拆得清（章节/表格/公式结构还原）。图表与公式按**结构元素**识别，不解读科学含义。聚焦一种版式或一个问题即可。
@@ -22,7 +46,7 @@ description: |
 ## 2.5 工具链探测（Step 0.5，必做，v2 新增）
 
 ```bash
-python3 scripts/pdf_extract.py --probe-only --out /app/work/
+python3 "$SKILL_DIR/scripts/pdf_extract.py" --probe-only --out /app/work/
 ```
 
 产出 `tool_probe.json`。本题环境 resources 声明预装工具：`scientific-python / pdf-text-tool / pdf-render-tool / ocr-tool / latex-compiler / office-renderer / browser-automation / font-discovery`。
@@ -38,7 +62,7 @@ python3 scripts/pdf_extract.py --probe-only --out /app/work/
 ### Step 1–3 版面分析 → 逐字提取 → 结构还原（一条命令真实执行）
 
 ```
-python3 scripts/pdf_layout_parse.py doc.pdf --cols auto
+python3 "$SKILL_DIR/scripts/pdf_layout_parse.py" doc.pdf --cols auto
 ```
 
 产出 `blocks.csv` / `paragraphs.csv` / `sections.csv` / `tables.csv` / `formulas.csv` / `removed.csv` / `parse_summary.json` / `counts.json`。
@@ -67,8 +91,8 @@ python3 scripts/pdf_layout_parse.py doc.pdf --cols auto
 ### Step 4 逐字回核（核得回，脚本执行，不可跳过）
 
 ```
-python3 scripts/verbatim_verify.py doc.pdf paragraphs.csv
-python3 scripts/reconcile.py counts.json
+python3 "$SKILL_DIR/scripts/verbatim_verify.py" doc.pdf paragraphs.csv
+python3 "$SKILL_DIR/scripts/reconcile.py" counts.json
 ```
 
 **不是"随机抽样看看"，而是默认全量逐段回对**。原文基准由回核脚本**独立重抽**（不复用解析中间产物），因此能抓出"解析脚本自己写错但自洽"。
@@ -117,6 +141,13 @@ python3 scripts/reconcile.py counts.json
 
 硬性要求：paragraphs 连续编号无断档（剔除项有记录）；tables 单元格坐标齐且标 inferred；公式上下标统计如实；ocr 置信度如实；**verbatim_check.blocking_issues=0 才可声称逐字保真**；`parse_measured` 全部来自脚本实测，不得手填。
 
+**v3 起 result.json 由脚本确定性组装，agent 不要手工拼**（v1/v2 靠 agent 手拼 → 弱模型组装不完整 → grader 判「不完整」掉档）：
+- `pdf_layout_parse.py` 跑完即写 result.json：paragraphs/sections/tables/formulas **全量内嵌**（每元素带 page/column/bbox 定位）+ parse_measured + gaps + **平台统一约定四件**（`sources`：PDF/case.json 的 role/path/sha256/exists + 全部产物清单含 sha256；`uncertainty`：gaps 真实导出；`changes`：指向 changes.md + sha256；`case_id`：自动从 /input/case.json 或输入目录向上 3 层发现，原样保留）。
+- `verbatim_verify.py` 与 `reconcile.py` 跑完把结论**写回 result.verification**（verbatim/reconciliation 各自 all_pass；总 all_pass 须两项都真实通过）。**verification.all_pass=true 才可声称全部核验通过**；blocking>0 自动置 status=partial，不放宽判据。
+- output_contract 存在时逐键核对已真实产出的文件（contract_required/satisfied/missing），无法满足项如实 missing + partial，绝不造空壳。
+- **早期失败也诚实落盘**：PDF 不存在/加密/无文本层，`_early_blocked` 仍写含统一约定字段的 result.json（status=blocked + 真实原因 + OCR 指引），绝不空手退出。
+- agent 职责只剩：跑三条命令 → 读 stdout 与 result.json → 对 mismatch/missing 段落做人工裁定并如实登记。
+
 ## 5. 异常处理
 
 | 情况 | 处置 |
@@ -148,10 +179,10 @@ python3 scripts/reconcile.py counts.json
 
 | 脚本 | 用法 | 产物 | 退出码 |
 |---|---|---|---|
-| `pdf_extract.py`（v2 新增） | `python3 scripts/pdf_extract.py doc.pdf --out DIR [--probe-only]` | `extracted_pages.json`、`tool_probe.json`、`extract_run_log.json` | 0 提取成功；1 无文本层（转 OCR）；2 加密/不可用 |
-| `pdf_layout_parse.py` | `python3 scripts/pdf_layout_parse.py doc.pdf [--cols auto\|1\|2] [--header-ratio 0.06] [--footer-ratio 0.06] [--line-tol 2.0]` | `blocks.csv`、`paragraphs.csv`、`sections.csv`、`tables.csv`、`formulas.csv`、`removed.csv`、`parse_summary.json`、`counts.json`、`tool_probe.json`、`extract_run_log.json` | 编号不连续 → 1；无文本层/加密 → **2**（转 OCR） |
-| `verbatim_verify.py` | `python3 scripts/verbatim_verify.py doc.pdf paragraphs.csv [--sample 0] [--min-sim 0.98]` | `verbatim.csv`、`verify_summary.json`、`counts.json` | 有 mismatch/missing/reordered → 1 |
-| `reconcile.py` | `python3 scripts/reconcile.py counts.json` | `reconciliation.csv` | 有 FAIL → 1 |
+| `pdf_extract.py`（v2 新增） | `python3 "$SKILL_DIR/scripts/pdf_extract.py" doc.pdf --out DIR [--probe-only]` | `extracted_pages.json`、`tool_probe.json`、`extract_run_log.json` | 0 提取成功；1 无文本层（转 OCR）；2 加密/不可用 |
+| `pdf_layout_parse.py` | `python3 "$SKILL_DIR/scripts/pdf_layout_parse.py" doc.pdf [--cols auto\|1\|2] [--header-ratio 0.06] [--footer-ratio 0.06] [--line-tol 2.0]` | `blocks.csv`、`paragraphs.csv`、`sections.csv`、`tables.csv`、`formulas.csv`、`removed.csv`、`parse_summary.json`、`counts.json`、`tool_probe.json`、`extract_run_log.json` | 编号不连续 → 1；无文本层/加密 → **2**（转 OCR） |
+| `verbatim_verify.py` | `python3 "$SKILL_DIR/scripts/verbatim_verify.py" doc.pdf paragraphs.csv [--sample 0] [--min-sim 0.98]` | `verbatim.csv`、`verify_summary.json`、`counts.json` | 有 mismatch/missing/reordered → 1 |
+| `reconcile.py` | `python3 "$SKILL_DIR/scripts/reconcile.py" counts.json` | `reconciliation.csv` | 有 FAIL → 1 |
 
 **三路径（v2 工具链修复）**：① **声明 pdf-text-tool 主路径** `pdftotext -bbox-layout`（逐词真实坐标+真实页号，词按 y 聚合成行保留表格多空格分隔语义）；② pypdf `visitor_text`（仅当探测可用，可选增强）；③ 纯标准库内容流解析（zlib + Tj/TJ/Td/TD/Tm 算子，**最后手段**，不支持 ObjStm/ToUnicode/真实分页时标 degraded）。`provenance` 如实记录路径，`extract_run_log.json` 登记每条路径成败，兜底路径明确标注精度受限、需人工复核，**不声称与专业解析器等价**。
 
