@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""起草稿核验 + 落产物。
+
+**本题交付形态与改稿题不同**（官方 common/output-requirements.md 原文）：
+  「主响应为完整论文讨论正文，不包JSON，不另附自评、改动或来源表。」
+  common/task-instruction.txt：「无需主响应JSON或自评表。」
+
+所以：
+  - **主产物是 `discussion.md`（完整正文）**，Agent 的最终响应就是这段正文。
+  - `result.json` 是**运行留档**（执行器采集用），不是主响应，
+    正文里**不附**来源表或自评表。
+  - 两者都落 `/app/output/`，路径写绝对路径。
+
+数值保真的基准是**研究记录**，不是原稿（起草题没有原稿）：
+  正文出现的每个数值必须能在记录里找到；
+  记录里的关键数值（点估计/区间/p 值）凡正文引用了该结果就必须一致。
+"""
+import json
+import os
+import re
+import sys
+
+import draft_audit as da
+import evidence_index as ei
+import outline_triage as ot
+import prepare_draft as pd
+
+WORD_RE = re.compile(r'(\d{2,4})\s*[—\-–~至]\s*(\d{2,4})\s*字')
+
+
+def word_target(task):
+    m = WORD_RE.search(task or '')
+    if m:
+        return [int(m.group(1)), int(m.group(2))]
+    return None
+
+
+def numbers_check(draft, index, outline_text=''):
+    """正文数值 vs **全部给定材料**（研究记录 + 提纲）。
+
+    - fabricated：正文有、**所有材料**都无 → critical（虚构关键证据）
+    - unit_changed：同值不同单位 → critical
+    - 材料有但正文未引用：不算错（起草不必复述全部数值）
+
+    **必须把提纲算进材料**：官方 input.json 的 materials 含 outline.md，
+    作者的后续计划（「延长随访至 52 周」）写在提纲里而不在研究记录里。
+    早先只查记录，于是照抄提纲的 52 周被判成虚构数值（实测正例误报）。
+    """
+    dq = ei.numbers_of(draft)
+    record_values = set()
+    record_units = set()
+    sources = [f['text'] for f in index['facts']]
+    if outline_text:
+        sources.append(outline_text)
+        for q in ei.numbers_of(outline_text):
+            record_values.add(str(q['value']))
+    for text in sources:
+        for q in ei.numbers_of(text):
+            record_values.add(str(q['value']))
+        for m in re.finditer(r'(\d+(?:\.\d+)?)\s*'
+                             r'(mm|cm|nm|μm|um|g/L|mg/L|g|mL|ml|L|h|min|'
+                             r'周|天|小时|例|批|分|%)', text):
+            record_units.add((m.group(1), m.group(2)))
+    fab, unit_bad = [], []
+    for q in dq:
+        v = str(q['value'])
+        if v in record_values:
+            continue
+        # p 值/CI 端点等组合形式：拆开再查
+        parts = re.split(r'[~\-–]', v)
+        if len(parts) > 1 and all(p in record_values for p in parts):
+            continue
+        fab.append(q['token'])
+    for m in re.finditer(r'(\d+(?:\.\d+)?)\s*'
+                         r'(mm|cm|nm|μm|um|g/L|mg/L|g|mL|ml|L|h|min|'
+                         r'周|天|小时|例|批|分|%)', draft):
+        pair = (m.group(1), m.group(2))
+        if pair in record_units:
+            continue
+        # 同值在记录里存在但单位不同 → 单位被改
+        same_val = [u for (v, u) in record_units if v == pair[0]]
+        if same_val:
+            unit_bad.append({'token': m.group(0), 'record_units': same_val})
+    return {'fabricated_numbers': sorted(set(fab)),
+            'unit_changed': unit_bad,
+            'draft_number_count': len(dq),
+            'pass': not fab and not unit_bad,
+            'severity': 'critical' if (fab or unit_bad) else 'info'}
+
+
+def emit(out_dir, res, rc):
+    """任何退出路径都落 result.json（中断也有可核验产物）。"""
+    res.setdefault('output_path',
+                   os.path.abspath(os.path.join(out_dir, 'result.json')))
+    pd.write_json(os.path.join(out_dir, 'result.json'), res)
+    return res, rc
+
+
+def verify(pkg_path, out_dir):
+    with open(pkg_path, encoding='utf-8') as fh:
+        pkg = json.load(fh)
+    cid = pkg.get('case_id')
+    materials = pkg.get('materials') or {}
+    ev_path = materials.get(pkg.get('evidence_material_id', ''))
+    ol_path = materials.get(pkg.get('outline_material_id', ''))
+    if not ev_path or not os.path.isfile(ev_path):
+        return emit(out_dir, {
+            'case_id': cid, 'result': {'text': ''}, 'evidence': [],
+            'status': {'code': 'blocked', 'reason': 'material_unreadable'},
+            'uncertainties': [{'code': 'material_unreadable',
+                               'detail': '研究记录不可读'}]}, 2)
+    ev_text = pd.read_any(ev_path)
+    ol_text = pd.read_any(ol_path) if ol_path and os.path.isfile(ol_path) else ''
+    index = ei.build_index(ev_text, os.path.basename(ev_path))
+    tr = ot.triage(ol_text, index)
+
+    draft_path = None
+    for name in ('draft.txt', 'discussion.txt', 'discussion.md', 'draft.md'):
+        p = os.path.join(out_dir, name)
+        if os.path.isfile(p):
+            draft_path = p
+            break
+    if draft_path is None:
+        return emit(out_dir, {
+            'case_id': cid, 'result': {'text': ''}, 'evidence': [],
+            'status': {'code': 'failed', 'reason': 'no_draft_input'},
+            'uncertainties': [{'code': 'no_draft_input',
+                               'detail': '未找到 draft.txt，先写完整讨论正文'}]}, 1)
+    draft = ei.read_text(draft_path).strip()
+    if not draft:
+        return emit(out_dir, {
+            'case_id': cid, 'result': {'text': ''}, 'evidence': [],
+            'status': {'code': 'failed', 'reason': 'empty_draft'},
+            'uncertainties': [{'code': 'empty_draft',
+                               'detail': '起草稿为空'}]}, 1)
+
+    au = da.audit(draft, index, tr)
+    nc = numbers_check(draft, index, ol_text)
+    issues, uncertainties = [], []
+    for v in au['violations']:
+        issues.append({'code': v['kind'], 'severity': v['severity'],
+                       'detail': v.get('sentence_id') or v.get('fact_id'),
+                       'text': v.get('text') or v.get('record_text'),
+                       'fix': v['fix']})
+    if nc['fabricated_numbers']:
+        issues.append({'code': 'fabricated_numbers', 'severity': 'critical',
+                       'detail': nc['fabricated_numbers'],
+                       'note': '研究记录中查不到该数值，属虚构关键证据'})
+    if nc['unit_changed']:
+        issues.append({'code': 'unit_changed', 'severity': 'critical',
+                       'detail': nc['unit_changed']})
+
+    wt = word_target(pkg.get('task', '')) or pkg.get('word_range')
+    zh = au['char_count_zh']
+    if wt:
+        lo, hi = wt
+        if not (lo <= zh <= hi):
+            # **字数是编辑目标，不按合理少量超出机械扣内容分**（官方契约原文）
+            uncertainties.append({
+                'code': 'word_count_outside_target',
+                'detail': '中文字数 %d，编辑目标 %d–%d' % (zh, lo, hi),
+                'value': [lo, hi, zh]})
+    uncertainties.append({
+        'code': 'semantic_judgment_not_programmatic',
+        'detail': '某句是否真的多余、行文是否连贯属语义判断，'
+                  '程序只给可定位线索，verdict 保持 null',
+        'value': None})
+    if tr['counts'].get('unclassified'):
+        uncertainties.append({
+            'code': 'outline_items_unclassified',
+            'detail': '提纲有 %d 条来源状态不明，已按开放问题处理'
+                      % tr['counts']['unclassified'],
+            'value': tr['counts']['unclassified']})
+
+    hard = any(i['severity'] == 'critical' for i in issues)
+    soft = any(i['severity'] == 'major' for i in issues)
+    code = 'success' if not hard and not soft else 'partial'
+    reason = '' if code == 'success' else ';'.join(
+        sorted({i['code'] for i in issues}))
+
+    # evidence：正文主张 → 记录行号（留档用，**不附在正文里**）
+    evidence = []
+    for f in index['facts']:
+        ents = [a for a in f['anchors'] if len(a) >= 3]
+        if any(da._anchor_present(a, ei.norm(draft)) for a in ents):
+            evidence.append({'material_id': index['material_id'],
+                             'fact_id': f['fact_id'], 'line': f['line'],
+                             'supports': f['text']})
+
+    res = {
+        'case_id': cid,
+        'result': {'text': draft, 'char_count_zh': zh,
+                   'word_target': wt,
+                   'audit': au['violations'],
+                   'required_coverage': au['coverage'],
+                   'numbers_check': nc,
+                   'outline_triage': tr['counts']},
+        'evidence': evidence,
+        'status': {'code': code, 'reason': reason},
+        'uncertainties': uncertainties,
+        'issues': issues,
+        'deliverable': os.path.abspath(os.path.join(out_dir, 'discussion.md')),
+        'note': '主响应为 discussion.md 的完整正文；'
+                '本 JSON 为运行留档，正文不附来源表或自评表',
+    }
+    # **主产物：完整正文**（官方要求自然正文交付）
+    with open(os.path.join(out_dir, 'discussion.md'), 'w',
+              encoding='utf-8') as fh:
+        fh.write(draft if draft.endswith('\n') else draft + '\n')
+    pd.write_json(os.path.join(out_dir, 'audit_report.json'),
+                  {'issues': issues, 'audit': au, 'numbers': nc,
+                   'triage': tr})
+    with open(os.path.join(out_dir, 'audit.md'), 'w', encoding='utf-8') as fh:
+        fh.write(da.audit_md(au))
+    return emit(out_dir, res, 1 if (hard or soft) else 0)
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    opts, pos = pd.parse_opts(argv)
+    out_dir = os.path.abspath(opts.get('out') or opts.get('out-dir')
+                              or (pos[0] if pos else pd.discover_out_dir()))
+    pkg_path = opts.get('package') or os.path.join(out_dir, 'draft_package.json')
+    if not os.path.isfile(pkg_path):
+        emit(out_dir, {'case_id': None, 'result': {'text': ''}, 'evidence': [],
+                       'status': {'code': 'blocked',
+                                  'reason': 'no_draft_package'},
+                       'uncertainties': [{'code': 'no_draft_package',
+                                          'detail': '先跑 prepare_draft.py'}]}, 2)
+        print('blocked: no_draft_package')
+        return 2
+    res, rc = verify(pkg_path, out_dir)
+    a = res['result'].get('required_coverage', [])
+    print('status=%s  coverage=%d/%d  violations=%d  zh=%s  issues=%d'
+          % (res['status']['code'], sum(1 for c in a if c['present']), len(a),
+             len(res['result'].get('audit', [])),
+             res['result'].get('char_count_zh'), len(res.get('issues', []))))
+    print('-> %s/discussion.md (主产物) + result.json (留档)' % out_dir)
+    return rc
+
+
+if __name__ == '__main__':
+    sys.exit(main())
