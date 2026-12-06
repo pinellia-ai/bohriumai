@@ -1,0 +1,11 @@
+# 必需：擦除/贴字/逐像素比对全靠它；缺失即 blocked，不产假图
+Pillow>=9.0
+
+# 可选增强（探测到才用，失败即降级）
+# tesseract 是系统命令而非 pip 包，仅用于**定位**文字 bbox：
+#   command -v tesseract && tesseract --list-langs
+# 本机实测只有 eng/osd/snum（无中文语言包），中文标签一律靠输入 bbox 定位。
+# 未安装 tesseract 时三级定位链自动降级到"输入坐标 / 位置点+连通域"，不阻断。
+
+# 仅自测用：生成真实风格科研图 demo（主流程不需要）
+matplotlib>=3.5
