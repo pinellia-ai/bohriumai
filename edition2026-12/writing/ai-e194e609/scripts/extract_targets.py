@@ -191,7 +191,13 @@ def main(argv):
         else:
             pos.append(argv[i])
         i += 1
-    out_dir = os.path.abspath(pos[0]) if pos else discover_out_dir()
+    # **输出目录三种写法都认**：--out / --out-dir / 位置参数。
+    # 早先只认位置参数，而 verify_rewrite.py 认 --out ——
+    # Agent 按同一套习惯给 extract 传 --out 时，参数被当成开关吃掉，
+    # 包被静默写到 ./output，下一步在指定目录里找不到包（实测踩过的坑）。
+    # 三个脚本的接口必须一致，否则整条链在评测机上断掉。
+    out_dir = os.path.abspath(opts.get('out') or opts.get('out-dir') or
+                              (pos[0] if pos else discover_out_dir()))
     os.makedirs(out_dir, exist_ok=True)
 
     case, case_path = load_case()

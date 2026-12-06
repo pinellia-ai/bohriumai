@@ -24,19 +24,30 @@
 # 1 提取编辑包（零参数自动发现 Word 与 input.json）
 python3 extract_targets.py
 
-# 2 读编辑清单，逐段填 rewrite 字段
+# 2 读编辑清单，把八段成稿写进一个纯文本文件
 cat /app/output/edit_brief.md
+#   → 写 /app/output/rewrites.txt：
+#     === E01 ===
+#     （可直接替换的成稿）
+#     === E02 ===
+#     ...
 
-# 3 核验并落契约产物
+# 3 确定性写回编辑包（只写 rewrite 字段，原包自动备份）
+python3 apply_rewrites.py
+
+# 4 核验并落契约产物
 python3 verify_rewrite.py
 ```
 
 显式调用：
 
 ```bash
-python3 extract_targets.py <out_dir> --docx <稿件.docx>
-python3 verify_rewrite.py --package <rewrite_package.json> --out <out_dir>
+python3 extract_targets.py --out <out_dir> --docx <稿件.docx>
+python3 apply_rewrites.py --out <out_dir> --rewrites <rewrites.txt>
+python3 verify_rewrite.py --out <out_dir> --package <rewrite_package.json>
 ```
+
+三个脚本的输出目录参数统一：`--out DIR` / `--out-dir DIR` / 位置参数皆可。
 
 ## 文件分工
 
@@ -45,9 +56,10 @@ python3 verify_rewrite.py --package <rewrite_package.json> --out <out_dir>
 | `SKILL.md` | — | 入口。核心分工 + 四步工作流 + 异常表 + 自查清单 |
 | `scripts/docx_read.py` | 371 | **纯标准库** docx 读取：正文/表格/黄色高亮/原生批注/编辑保护 |
 | `scripts/fidelity_check.py` | 549 | 八个确定性核验器 F1–F8 |
-| `scripts/extract_targets.py` | 367 | 零参数提取编辑包 + 人读编辑清单 |
-| `scripts/verify_rewrite.py` | 326 | 核验改写，落统一契约产物 |
-| `selftest/` | 772 | 造材料 + 全场景回归 + 不变量实测 |
+| `scripts/extract_targets.py` | 373 | 零参数提取编辑包 + 人读编辑清单 |
+| `scripts/apply_rewrites.py` | 284 | **确定性写回**：纯文本/JSON 成稿 → 编辑包 rewrite 字段 |
+| `scripts/verify_rewrite.py` | 328 | 核验改写，落统一契约产物 |
+| `selftest/` | 1182 | 造材料 + 全场景回归 + 不变量 + 写回专项实测 |
 
 包根与 `scripts/` 各放一份脚本，两种挂载路径都能直接调用。
 
@@ -69,7 +81,9 @@ python3 verify_rewrite.py --package <rewrite_package.json> --out <out_dir>
 /app/output/
 ├── result.json              # case_id / result / evidence / status / uncertainties
 │                            # result 内含 replacements + fidelity_checklist
-├── rewrite_package.json     # 结构化编辑包（Agent 填 rewrite 字段）
+├── rewrite_package.json     # 结构化编辑包（apply 写回 rewrite 字段）
+├── rewrite_package.orig.json # apply 前的原包备份，可回退
+├── apply_report.json        # 写回报告：filled / missing / 拒绝的未知编号
 ├── edit_brief.md            # 人读编辑清单（最省 token）
 ├── replacements.md          # 逐段替换稿，可直接粘贴
 ├── fidelity_checklist.md    # 保真核对表（人读）
@@ -105,7 +119,11 @@ python3 verify_rewrite.py --package <rewrite_package.json> --out <out_dir>
 **3. 目标定位区分定义处与提及处。** 作者要求表里写着「仅改 E01—E08」，
 这些编号不是编辑目标本身。只有段首且不在表格里的编号才是定义处。
 
-**4. 零第三方依赖。** docx 就是 zip + OOXML，标准库足够。
+**4. Agent 只产出纯文本，不写 JSON 编辑代码。** 写回由 `apply_rewrites.py`
+确定性完成：只动 `targets[].rewrite`，原文/锁定串/范围外段落一字节不动；
+未知编号显式拒绝（不静默丢弃、不新建目标）；缺改写如实登记，不拿原文冒充。
+
+**5. 零第三方依赖。** docx 就是 zip + OOXML，标准库足够。
 本题运行环境未声明 python-docx，不能赌它存在。
 
 ## 自测
@@ -119,6 +137,7 @@ python3 selftest/run_all.py
 | 造材料 | 8 份真实 .docx（高亮/shd/无高亮/保护/英文/坏包/无编号/空）+ 22 个改写变体 |
 | 全场景回归 | **28/28**：读取层 11 项 + 保真对 22/22 + 端到端 7 项 + 边界 5 项 + 零参数 3 项 |
 | 不变量 | **6 项**：定位稳定性 / 判据非空转 / 真实改动 / 跨种子字节一致 / 顺序无关 |
+| 写回专项 | **32/32**：6 种输入形态 / 只动 rewrite 键 / 未知编号拒绝 / 缺改写如实登记 / 空正文不算完成 / 幂等 / 端到端正反例 / 跨种子一致 / 三脚本接口一致 |
 
 ## 已知限制
 

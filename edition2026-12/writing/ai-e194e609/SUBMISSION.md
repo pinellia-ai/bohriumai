@@ -40,7 +40,8 @@
 | 环节 | 由谁做 |
 |---|---|
 | 解压 docx、定位编号目标、抽高亮/批注/锁定串 | 脚本（确定性） |
-| 判断套话怎么压缩、抽象表态怎么落到具体命题 | Agent（语义） |
+| 判断套话怎么压缩、抽象表态怎么落到具体命题 | Agent（语义，只产出纯文本） |
+| 把成稿写回编辑包 rewrite 字段 | 脚本（确定性，只动这一个键） |
 | 核验数值/引文/状态/论断/否定/范围/顺序 | 脚本（确定性） |
 | 表达是否真正改善、论断是否实质增强 | 标 `needs_semantic_review`，不下结论 |
 
@@ -53,9 +54,10 @@
 | `SKILL.md` | — | 入口：核心分工 → Step 0 读契约 → 提取 → 改写 → 核验 → 定点修 |
 | `scripts/docx_read.py` | 371 | **纯标准库** docx 读取层 |
 | `scripts/fidelity_check.py` | 549 | 八个核验器 F1–F8 |
-| `scripts/extract_targets.py` | 367 | 零参数提取编辑包 + 人读清单 |
-| `scripts/verify_rewrite.py` | 326 | 核验并落统一契约产物 |
-| `selftest/`（4 脚本） | 860 | 造材料 + 回归 + 不变量 + 编排 |
+| `scripts/extract_targets.py` | 373 | 零参数提取编辑包 + 人读清单 |
+| `scripts/apply_rewrites.py` | 284 | **确定性写回**：纯文本/JSON 成稿 → rewrite 字段 |
+| `scripts/verify_rewrite.py` | 328 | 核验并落统一契约产物 |
+| `selftest/`（5 脚本） | 1182 | 造材料 + 回归 + 不变量 + 写回专项 + 编排 |
 
 包根与 `scripts/` 各放一份脚本，两种挂载路径都能直接调用。
 
@@ -76,7 +78,19 @@ F6 锁定串 / F7 编辑范围 / F8 步骤顺序。
 剥套话成语再统计否定；状态按语义等价组判定；引文身份=作者+年份；
 引文年份不算科学数值；全局锁定串按段归属；核验器独立重读原 Word。
 
-**4. 零第三方依赖。** docx 就是 zip + OOXML，标准库 `zipfile` + `xml.etree`
+**4. Agent 与核验器之间的写入通道是确定性的。**
+Agent 只写一个 `rewrites.txt`（`=== E01 ===` 分隔），
+`apply_rewrites.py` 负责写回：只动 `targets[].rewrite`，
+原文/锁定串/范围外段落一字节不动，原包自动备份可回退；
+未知编号（如 E99）**显式拒绝**并报错，不静默丢弃也不新建目标；
+缺改写如实登记 `rewrite_missing`，**不拿原文冒充改写**；
+空正文不算已提供。这样 Agent 不必自己写 JSON 读写代码（省预算、不会写坏包）。
+
+**5. 三个脚本接口一致。** `--out DIR` / `--out-dir DIR` / 位置参数都认。
+早先 extract 只认位置参数而 verify 认 `--out`，Agent 按同一习惯传参会让包
+被静默写到别处、下一步找不到包 —— 这类接口不一致会让整条链在评测机上断掉。
+
+**6. 零第三方依赖。** docx 就是 zip + OOXML，标准库 `zipfile` + `xml.etree`
 足够读出正文、表格、`w:highlight` 与 `w:shd` 两种黄底、原生批注
 （`commentRangeStart/End` 锚定）、`w:documentProtection`。
 本题运行环境未声明 python-docx，不能赌它存在。
@@ -84,8 +98,10 @@ F6 锁定串 / F7 编辑范围 / F8 步骤顺序。
 ### 如何调用与复用
 
 ```bash
-python3 /skills/weekly-skill/extract_targets.py     # 零参数
-cat /app/output/edit_brief.md                       # 读清单，填 rewrite
+python3 /skills/weekly-skill/extract_targets.py     # 零参数，出编辑包
+cat /app/output/edit_brief.md                       # 读清单
+#   → Agent 写 /app/output/rewrites.txt（=== E01 === 分隔的八段成稿）
+python3 /skills/weekly-skill/apply_rewrites.py      # 确定性写回
 python3 /skills/weekly-skill/verify_rewrite.py      # 核验落盘
 ```
 
@@ -105,6 +121,7 @@ python3 /skills/weekly-skill/verify_rewrite.py      # 核验落盘
 | 1 造材料 | 8 份 .docx + 22 个改写变体 |
 | 2 全场景回归 | **28/28 PASS** |
 | 3 不变量 | **6 项 ALL PASS** |
+| 4 改写写回专项 | **32/32 PASS** |
 
 **造材料覆盖**：`w:highlight` 黄 / `w:shd` 黄底 / 无高亮 / 编辑保护 /
 英文稿（C03 形态）/ 非 docx 坏包 / 无编号稿 / 空稿。
@@ -139,6 +156,23 @@ replacements 与 checklist 各 8 份且两个 md 落盘 / 每段可回查编号 
 - C **跨种子字节一致**：`PYTHONHASHSEED=1` vs `999`，产物归一路径后逐字节相同
 - D **顺序无关**：打乱目标顺序，结论与逐段分数完全一致
 
+**改写写回专项 32 项**（`selftest/apply_test.py`，Agent 与核验器之间唯一的写入通道）：
+- **6 种输入形态**全部写回 8/8：`=== E01 ===` / `## E01` / `E01: 正文` /
+  JSON 映射 / JSON 数组 / 完整包 JSON
+- **只动 rewrite 键**：逐字段比对 apply 前后，其余字段与顶层字段零漂移；
+  范围外 11 段原样；原包备份生成
+- **未知编号 E99 显式拒绝**（rc=1、报 `unknown_target_id`、不新建目标），
+  且已知 8 段仍正常写回（不因一个坏编号丢掉全部）
+- **缺改写如实登记**：只给 5 段 → 3 段报 missing，**不拿原文冒充**
+  （E01 题面保留例外不计入冒充判定）
+- 空正文不算已提供 / 完全无输入报 `no_rewrites_input` / 无包 rc=2 /
+  坏 JSON 不静默当空 / **幂等**（二次 apply 包与备份逐字节不变）
+- **端到端**：extract→apply→verify 三命令，正例 rc=0 且 status=success、
+  五外层字段齐全、8 段 replacements + 8 份 checklist、三个 md/json 落盘；
+  坏例 rc=1 且 6 个目标触发重大错误
+- **跨种子字节一致**（同一输出目录，`PYTHONHASHSEED=1` vs `999`）
+- **三脚本接口一致**：`--out` / `--out-dir` / 位置参数三种写法都能跑通全链
+
 ### 开发中实测发现并修掉的问题（改代码，不放宽判据）
 
 1. **作者要求表里的编号被当编辑目标**：表格「仅改 E01—E08」使 E01/E08
@@ -163,6 +197,18 @@ replacements 与 checklist 各 8 份且两个 md 落盘 / 每段可回查编号 
     报 partial 会让状态失真。修：按 severity 分级。
 11. **核验器无边界找包**：扫 `.` 整棵树会捡到别的工作区的包，
     「本轮无输入」被误判成「有输入但缺改写」（rc=1 而非 2）。修：只认本次输出目录。
+12. **三脚本输出目录接口不一致**（本轮新增写回脚本时暴露）：
+    `extract_targets.py` 只认位置参数，`verify_rewrite.py` 认 `--out`。
+    Agent 按同一习惯给 extract 传 `--out`，参数被当开关吃掉，
+    包被静默写到 `./output`，下一步在指定目录找不到包 → 整条链断。
+    修：三脚本统一支持 `--out` / `--out-dir` / 位置参数，并加接口一致性测试。
+13. **行内分隔头只识别第一段**：`E01: 正文` 形式的解析加了 `cur is None` 条件，
+    于是 E02…E08 全被当成 E01 的正文追加（实测 8 段只填 1 段）。
+    修：行内头在任何位置都开启新段。
+14. **Agent 缺少确定性写回通道**（设计缺口，不是判据问题）：
+    原先 SKILL.md 只说「把 rewrite 字段填成成稿」，Agent 得自己写 JSON 读写代码 ——
+    烧预算且容易写错键名/覆盖整包/中文引号解析失败，任何一种都拿不到可核验产物。
+    修：新增 `apply_rewrites.py`，Agent 只产出纯文本。
 
 ### 仍会失败 / 有限制的情况（如实列出）
 

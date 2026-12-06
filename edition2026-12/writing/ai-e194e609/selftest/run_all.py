@@ -35,17 +35,19 @@ def main():
     work = a.workdir or tempfile.mkdtemp(prefix='b4_selftest_')
     os.makedirs(work, exist_ok=True)
 
-    for fn in ('make_demo.py', 'regression_test.py', 'invariance_test.py'):
+    for fn in ('make_demo.py', 'regression_test.py', 'invariance_test.py',
+               'apply_test.py'):
         src = os.path.join(HERE, fn)
         if os.path.isfile(src):
             shutil.copy(src, os.path.join(work, fn))
     for fn in ('docx_read.py', 'fidelity_check.py',
-               'extract_targets.py', 'verify_rewrite.py'):
+               'extract_targets.py', 'verify_rewrite.py', 'apply_rewrites.py'):
         shutil.copy(find_script(fn), os.path.join(work, fn))
 
     steps = [('1 造材料', 'make_demo.py'),
              ('2 全场景回归', 'regression_test.py'),
-             ('3 不变量', 'invariance_test.py')]
+             ('3 不变量', 'invariance_test.py'),
+             ('4 改写写回', 'apply_test.py')]
     bad = []
     for label, fn in steps:
         p = os.path.join(work, fn)

@@ -62,7 +62,20 @@ cat /app/output/edit_brief.md
 
 ## Step 2 逐段改写（Agent 的唯一工作）
 
-对每个 target，把 `rewrite` 字段填成**可直接替换原文的成稿**：
+**把八段成稿写进一个纯文本文件 `/app/output/rewrites.txt`**，格式：
+
+```
+=== E01 ===
+（这一段的可直接替换成稿，可多行）
+=== E02 ===
+...
+```
+
+也接受 `## E01` / `E01: 正文` 作分隔头，或写 `rewrites.json`
+（`{"E01": "...", ...}`）。**不要自己写代码去改 rewrite_package.json** ——
+下一步的脚本会确定性写回，你只产出文本，省预算且不会写坏包。
+
+每段成稿的要求：
 
 - 保留编号前缀（原文带 `E0X ` 则改写也带，便于直接粘贴）
 - **重组句内信息、压缩无效重复、把抽象表态落到具体命题**，不是只删几句套话
@@ -73,11 +86,17 @@ cat /app/output/edit_brief.md
 
 删套话时若丢失独有事实、必要限定或引文落点，**不计为改善**（题面 R3 明文）。
 
-## Step 3 核验并落产物
+## Step 3 写回 + 核验并落产物
 
 ```bash
-python3 /skills/weekly-skill/verify_rewrite.py
+python3 /skills/weekly-skill/apply_rewrites.py     # 文本 → 编辑包（确定性）
+python3 /skills/weekly-skill/verify_rewrite.py     # 核验 → result.json
 ```
+
+`apply_rewrites.py` 零参数自动找 `rewrites.txt` / `rewrites.json`，
+**只写 `targets[].rewrite`**，原文/锁定串/范围外段落一个字节不动，
+原包自动备份 `rewrite_package.orig.json`。未知编号（如 E99）**显式拒绝**并报错，
+不静默丢弃、不新建目标；缺改写的段如实登记 `rewrite_missing`，不拿原文冒充。
 
 八个确定性核验器逐项给证据：
 
@@ -111,7 +130,8 @@ python3 /skills/weekly-skill/verify_rewrite.py
 - `rewrite_missing` → 补上该段改写，**不编造**
 - `package_original_mismatch` → 编辑包与 Word 不符，以 Word 为准
 
-改完重跑 verify。**不要全量重跑 extract**，编辑包还在。
+改完把修订后的成稿重写 `rewrites.txt`，重跑 `apply_rewrites.py` + `verify_rewrite.py`。
+**不要全量重跑 extract**，编辑包还在（且 extract 会把 rewrite 重置为空）。
 
 ---
 
@@ -127,6 +147,9 @@ python3 /skills/weekly-skill/verify_rewrite.py
 
 | 情况 | code | 处理 |
 |---|---|---|
+| 没有改写稿文件 | no_rewrites_input | error，先写 rewrites.txt 再 apply |
+| 改写稿含未知编号 | unknown_target_id | error，拒绝写入，核对编号 |
+| 改写稿解析不了 | rewrites_unparsable | error，如实登记不猜 |
 | 找不到合法 .docx | no_word_input | blocked，不编造稿件 |
 | Word 无法解析 | docx_unreadable | blocked |
 | 无可定位编号目标 | no_numbered_targets | blocked，**不按段落顺序猜编号** |
@@ -138,10 +161,11 @@ python3 /skills/weekly-skill/verify_rewrite.py
 
 ## 效率约束（64 请求 / 900 秒）
 
-- **两条命令跑完流程**：extract 一次，verify 一次（定点修后重跑 verify）。
+- **三条命令跑完流程**：extract → apply → verify（定点修后只重跑 apply+verify）。
 - 读 `edit_brief.md` 而不是原始 docx XML。
-- 八段改写可在一轮内完成，不要逐段发起独立请求。
-- 不要自己写 docx 解析代码，脚本已经做了。
+- 八段改写**一轮内写完一个 rewrites.txt**，不要逐段发起独立请求。
+- 不要自己写 docx 解析代码，也不要自己写 JSON 写回代码，脚本都做了。
+- 三个脚本的输出目录参数统一：`--out DIR` / `--out-dir DIR` / 位置参数皆可。
 
 ## 交付前自查
 

@@ -129,7 +129,9 @@ def main(argv):
         else:
             pos.append(argv[i])
         i += 1
-    out_dir = os.path.abspath(opts.get('out') or
+    # 与 extract_targets.py / apply_rewrites.py 接口保持一致：
+    # --out / --out-dir / 位置参数都认（接口不一致会让链在评测机上断掉）。
+    out_dir = os.path.abspath(opts.get('out') or opts.get('out-dir') or
                               (pos[1] if len(pos) > 1 else discover_out_dir()))
     pkg_path = find_package(opts.get('package') or (pos[0] if pos else None),
                             out_dir)
