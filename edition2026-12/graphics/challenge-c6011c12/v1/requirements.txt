@@ -1,0 +1,19 @@
+# G01 series-figure-style-unifier 依赖说明
+#
+# 核心处理（SVG 解析 / 样式改写 / 素材替换 / 结构指纹 / 契约落盘）
+# **零第三方依赖**，只用 Python 标准库：
+#   xml.etree.ElementTree, json, re, os, sys, hashlib, subprocess, shutil
+#
+# PNG 预览渲染链路（三级，逐级降级，全部可选）：
+#   ① Python 引擎 —— 有则优先用，保真度最高
+# cairosvg>=2.7        # 可选：pip install cairosvg
+# svglib>=1.5          # 可选：需配合 reportlab
+#   ② CLI 渲染器 —— 有则用（rsvg-convert / inkscape / resvg / magick / convert）
+#      apt-get install -y librsvg2-bin
+#   ③ 零依赖几何光栅化 —— 本题官方 resources 未声明任何渲染工具，
+#      这一级保证在前两级都不可用时仍能产出真实预览（非占位图）。
+Pillow>=9.0
+
+# 自测（selftest/）中的像素级硬判据需要 numpy；
+# 缺失时相关断言自动跳过，不影响主流程。
+# numpy>=1.21
