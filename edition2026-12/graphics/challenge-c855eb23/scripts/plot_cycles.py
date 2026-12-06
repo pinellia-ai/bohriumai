@@ -35,9 +35,13 @@ COL_ALIASES = {
     'cycle': ['cycle', 'cycle_number', 'cycle_no', 'cyclenumber', 'cycleindex',
               '循环', '循环号', '循环次数', 'cycle_#'],
     'step': ['step', 'step_type', 'step_name', 'state', 'status', 'mode',
-             '工步', '工步类型', '状态', 'step_type_name'],
+             '工步', '工步类型', '状态', 'step_type_name',
+             # BioLogic EC-Lab 的工步列叫 ox/red（电化学记法）
+             'ox/red', 'oxred', 'redox'],
     'current': ['current', 'current_a', 'current_ma', 'i', 'amps', 'current(a)',
-                'current(ma)', '电流', '电流(a)', '电流(ma)'],
+                'current(ma)', '电流', '电流(a)', '电流(ma)',
+                # BioLogic：I(mA) / <I>(mA)；Neware 亦有 Current(A)
+                'ima', 'i(a)', 'i(ma)', '<i>', 'avgcurrent'],
     'capacity': ['capacity', 'capacity_mah', 'capacity_ah', 'capacity_c',
                  'capacity_mah_g', 'specific_capacity', 'specific_capacity_mah_g',
                  'specific_capacity_mahg', 'specific_capacity_ah_g',
@@ -46,18 +50,26 @@ COL_ALIASES = {
     'discharge_capacity': ['discharge_capacity', 'discharge_capacity_mah',
                            'discharge_capacity_ah', 'discharge_capacity_ah_g',
                            'dchg_capacity', 'dch_capacity', 'discharge_cap',
+                           # BioLogic EC-Lab：Q discharge(mA.h) / Q discharge/mass(mA.h/g)
+                           'qdischarge', 'qdischargemah', 'qdischargemahg',
+                           'qdischargeah', 'qdischarge/mass',
                            '放电容量', '放电比容量'],
     'charge_capacity': ['charge_capacity', 'charge_capacity_mah',
                         'charge_capacity_ah', 'charge_capacity_ah_g',
                         'chg_capacity', 'cha_capacity', 'charge_cap',
+                        'qcharge', 'qchargemah', 'qchargemahg', 'qchargeah',
                         '充电容量', '充电比容量'],
-    'voltage': ['voltage', 'voltage_v', 'u', 'potential', '电压', '电压(v)'],
+    'voltage': ['voltage', 'voltage_v', 'u', 'potential', '电压', '电压(v)',
+                # BioLogic：Ewe(V) 工作电极电位 / Ecell(V) 全电池
+                'ewe', 'ewev', 'ecell', 'ecellv', 'ewe(v)'],
     'time': ['time', 'time_s', 'time_h', 'timestamp', '时间', '测试时间'],
 }
 
 
 def norm_col(s):
-    return re.sub(r'[\s_\-()（）\[\]/]+', '', str(s).lower())
+    # 点号也要去：BioLogic 的单位写作 mA.h（`Q discharge(mA.h)`），
+    # 不去点会归一成 qdischargema.h 而匹配不上任何别名。
+    return re.sub(r'[\s_\-()（）\[\]/.·]+', '', str(s).lower())
 
 
 def map_columns(header):
@@ -132,18 +144,38 @@ def to_float(s):
 CHARGE_WORDS = ('charge', 'chg', 'cc_cv', '充电', '恒流充电', '恒压充电')
 DISCHARGE_WORDS = ('discharge', 'dchg', '放电', '恒流放电')
 REST_WORDS = ('rest', 'pause', 'idle', '搁置', '静置', '休息')
+# BioLogic EC-Lab 用电化学记法：ox=氧化=脱锂=充电，red=还原=嵌锂=放电。
+# 必须整词匹配（'ox' 子串会命中 'box'/'oxide' 等无关文本）。
+OX_WORDS = ('ox', 'oxidation', 'anodic', 'delithiation')
+RED_WORDS = ('red', 'reduction', 'cathodic', 'lithiation')
+# LAND CT2001 的 State 是数字码：1=恒流充电 2=恒流放电 3=搁置 4=恒压充电
+# 6=循环结束。数字码只在整格是纯数字时启用，且电流符号可交叉印证。
+LAND_CODE = {'1': 'charge', '2': 'discharge', '3': 'rest', '4': 'charge',
+             '5': 'rest', '6': 'rest'}
 
 
 def classify_step(step_text, current):
     """工步类型列优先；无类型列按电流符号（充正放负或配置约定）。"""
     if step_text:
-        t = str(step_text).lower()
+        t = str(step_text).strip().lower()
         if any(w in t for w in DISCHARGE_WORDS):
             return 'discharge'
         if any(w in t for w in CHARGE_WORDS):
             return 'charge'
         if any(w in t for w in REST_WORDS):
             return 'rest'
+        if t in OX_WORDS:
+            return 'charge'
+        if t in RED_WORDS:
+            return 'discharge'
+        if t in LAND_CODE:
+            code = LAND_CODE[t]
+            # 数字码与电流符号冲突时以电流符号为准（厂商码表可能有版本差异）
+            if code != 'rest' and current is not None and current != 0:
+                by_i = 'charge' if current > 0 else 'discharge'
+                if by_i != code:
+                    return by_i
+            return code
     if current is not None and current != 0:
         return 'charge' if current > 0 else 'discharge'
     return 'unknown'
@@ -816,9 +848,33 @@ def main():
                 dialect = csv.Sniffer().sniff(sample, delimiters=',;\t')
             except csv.Error:
                 dialect = csv.excel
-            rdr = csv.DictReader(fh, dialect=dialect)
+            # 真实测试仪导出常在表头前有仪器说明行（Neware/LAND/Arbin 客户端），
+            # 直接把第一行当表头会整题 INPUT_UNUSABLE。逐行探测：取第一行能映射出
+            # 容量列的作为真表头（最多探 20 行，跳过的行如实登记）。
+            raw_lines = fh.read().splitlines(True)
+            hdr_idx, skipped = 0, []
+            for i, line in enumerate(raw_lines[:20]):
+                try:
+                    cand = next(csv.reader([line], dialect=dialect))
+                except csv.Error:
+                    continue
+                if len(cand) < 2:
+                    skipped.append(line.strip()[:120])
+                    continue
+                m, _ = map_columns(cand)
+                if ('capacity' in m or 'discharge_capacity' in m
+                        or 'charge_capacity' in m):
+                    hdr_idx = i
+                    skipped = [l.strip()[:120] for l in raw_lines[:i]]
+                    break
+            else:
+                hdr_idx, skipped = 0, []
+            rdr = csv.DictReader(raw_lines[hdr_idx:], dialect=dialect)
             header = rdr.fieldnames or []
             rows = list(rdr)
+            if skipped:
+                print('CSV_PREAMBLE: 跳过 %d 行仪器说明，真表头在第 %d 行'
+                      % (len(skipped), hdr_idx + 1))
     except (OSError, UnicodeDecodeError, csv.Error) as e:
         print('INPUT_UNUSABLE csv: %s' % str(e)[:200])
         _early_blocked(a.out_dir, 'csv_unusable', str(e)[:200],

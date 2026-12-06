@@ -112,8 +112,9 @@ python3 "$SKILL_DIR/scripts/audit_figure.py" <输出目录>/     # 图文独立�
 
 ### 3.1 工步与循环识别（第 ① 维度）
 
-- **列名变体归一**：`norm_col` 去空格/下划线/连字符/括号/斜杠后小写；别名词典覆盖 `Cycle/Cycle_Index/Cycle No/循环号`、`Step_Type/Step_Name/State/工步类型`、`Current(mA)/Current (A)/电流`、`Capacity(mAh)/Discharge capacity (Ah)/Specific capacity (mAh/g)/放电容量` 等；长别名优先，**充/放专属列优先于泛 capacity 列**；词典未覆盖时按 `capacity/容量` 关键词兜底归类。
-- **工步分类双口径**：工步类型列优先（`CC_Chg/CV_Chg/充电` → charge；`CC_DChg/Discharge/放电` → discharge；`Rest/Pause/搁置` → rest）；**无类型列时按电流符号**（充正放负）。逐行落 `basis=step_type_column | current_sign | none`。
+- **列名变体归一**：`norm_col` 去空格/下划线/连字符/括号/斜杠/**点号**后小写（点号必须去：BioLogic 单位写作 `mA.h`）；别名词典覆盖 `Cycle/Cycle_Index/Cycle ID/Cycle No/循环号`、`Step_Type/Step_Name/State/ox/red/工步类型`、`Current(mA)/Current (A)/I(mA)/电流`、`Capacity(mAh)/Discharge capacity (Ah)/Q discharge(mA.h)/Specific capacity (mAh/g)/放电容量`、`Voltage(V)/Ewe(V)/Ecell(V)` 等；长别名优先，**充/放专属列优先于泛 capacity 列**；词典未覆盖时按 `capacity/容量` 关键词兜底归类。
+- **真表头自动定位**：真实测试仪导出常在表头前有仪器说明行（Neware/LAND/Arbin 客户端），逐行探测取第一行能映射出容量列者为真表头（最多探 20 行），跳过行如实登记并打印 `CSV_PREAMBLE`；BOM 用 `utf-8-sig` 读。
+- **工步分类多口径**：工步类型列优先（`CC_Chg/CCChg/CV_Chg/充电` → charge；`CC_DChg/CCDChg/Discharge/放电` → discharge；`Rest/Pause/搁置` → rest）；**BioLogic 电化学记法** `ox`/oxidation/anodic → charge、`red`/reduction/cathodic → discharge（**整词匹配**，子串会误命中 oxide/box）；**LAND 数字 State 码** 1/4=充、2=放、3/5/6=搁置（仅整格纯数字时启用，与电流符号冲突时以电流符号为准）；**无类型列时按电流符号**（充正放负）。逐行落 `basis=step_type_column | current_sign | none`。
 - **循环边界**：有循环列 → 按列值分组（支持非连续循环号 1,2,4,7,…）；无循环列 → 按「充电段→放电段」序列切分，充电再次出现即新循环。
 - **工步容量取值**：累积容量列取段内最大值（恒流+恒压累积口径）；段末单值列同样适用；充/放专属列优先。取值行号与来源列全部留痕。
 
@@ -299,6 +300,17 @@ G03 型（含 before_after.png）、G04 型（labels_check.json）、S01 型（s
 | good_coul | 容量列 C 库仑（÷3.6） | errors=0；9/9 |
 | bad_mass | 无活性物质量 → 降级绝对容量 | 9/9；specific=null；图标 mass=unavailable |
 
+### 真实测试仪导出风格 6 组（`data/real_c855/make_real_csv.py`，v5 交叉验证）
+
+| 组 | 真实特征 | 结果 |
+|---|---|---|
+| real_neware | `Cycle ID/Step ID/Step Type`，工步 `CCChg/CCDChg/Rest` | rc=0；6 循环逐点与真值相对误差 <1e-6 |
+| real_biologic | EC-Lab `cycle number/ox/red/I(mA)/Q discharge(mA.h)/Ewe(V)` | rc=0；放电容量精确相等；**只导出放电列故充电容量如实 null + gaps=6 不补造** |
+| real_land | `State` 数字码 1/2/3 | rc=0；数值精确相等（码表与电流符号双口径一致）|
+| real_arbin | 无工步名列 + 充放分列 Ah + 电流 A | rc=0；Ah→mAh 换算链正确 |
+| real_bom_head | UTF-8 BOM + 3 行仪器说明前置 | rc=0；`CSV_PREAMBLE 跳过 3 行，真表头在第 4 行` |
+| real_mahg_mg | 比容量 mAh/g + 质量 mg | rc=0；mg→g→mAh 单位链正确 |
+
 ### 坏例/边界退出码分层
 
 | 场景 | 结果 |
@@ -347,6 +359,11 @@ G03 型（含 before_after.png）、G04 型（labels_check.json）、S01 型（s
 ⑤ **`tick_decimals` 按步长量级估位数** → 步长 2.5 印成整数把 152.5 写成 152（A3 全点失配）→ 改「无损表达全部刻度值的最小位数」判据。
 ⑥ **A5 口径核验用全文子串搜** → y 轴标签含 Discharge/Charge 字样，把 capacity_type 被改错的图放行（F4 MISSED）→ 改精确解析 `key=value` 与图例括号内定义，6/6 全检出。
 另修：`show_charge` 叠加序列未纳入 y 轴范围（虚线画出面板）；无质量时图上印 `mass=None` → 改显式 `mass=unavailable (absolute capacity only)`。
+
+**v5 真实测试仪材料再修 3 处**（自造规整 CSV 测不出的盲区）：
+⑦ **BioLogic EC-Lab 整题跑不了**：`Q discharge(mA.h)` 归一后残留点号、`ox/red` 工步列与 `I(mA)`/`Ewe(V)` 均不在词典 → `norm_col` 去点号 + 补 EC-Lab 别名 + ox/red 整词记法（实测 rc=2 → rc=0，放电容量与真值精确相等）；
+⑧ **BOM + 前置仪器说明行整题跑不了**：把说明行当表头 → 逐行探测真表头（实测 `跳过 3 行，真表头在第 4 行`）；
+⑨ **LAND 数字 State 码无识别**：原仅靠电流符号兜底（无电流列即失效）→ 补码表 1/4=充、2=放、3/5/6=搁置，与电流符号冲突时以符号为准。
 
 ## 8.5 v2 修复记录（2026-12-04，零分根因诊断驱动）
 

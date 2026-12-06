@@ -70,6 +70,8 @@ python3 <包目录>/audit_figure.py <输出目录>
 - **8 处早期失败诚实落盘（v3）**：缺 CSV/坏配置/空输入/无容量列/质量非法/无有效循环/单位不可定/全容量缺失，`_early_blocked` 均写含统一约定字段的 result.json（status=blocked + 真实原因），不再只 print 退出。
 - **审计结论写回 result.verification（v3）**：audit_figure 把 consistency_report 的 status/passed/total/blocking/all_pass 写回 result.json，`all_pass=true` 才声称 A1–A8 全过。
 
+- **真实测试仪导出风格交叉验证 6/6（v5）**：改用各厂商真实导出习惯造数据（`data/real_c855/make_real_csv.py`）——Neware BTS（`Cycle ID/Step Type`，工步 `CCChg/CCDChg`）、BioLogic EC-Lab（`ox/red` 电化学记法 + `Q discharge(mA.h)` + `Ewe(V)`）、LAND CT2001（`State` 数字码 1/2/3）、Arbin（无工步名列 + 充放分列 Ah + 电流 A）、UTF-8 BOM + 3 行仪器说明前置、比容量 mAh/g + 质量 mg。暴露并修掉 3 处硬伤：① EC-Lab 单位含点号导致列名归一失败、`ox/red`/`I(mA)`/`Ewe(V)` 不在词典 → 整题 INPUT_UNUSABLE；② 前置说明行被当表头 → 整题 INPUT_UNUSABLE；③ LAND 数字工步码无识别。**最终 6/6 rc=0，每循环充/放容量与独立真值相对误差 <1e-6**（含 Ah→mAh、mAh/g×mg→mAh 单位链）；EC-Lab 只导出放电列，充电容量**如实记 null + gaps=6 不补造**。原自造 demo 零回归（正例 8/8 数值+几何双绿、坏图 6/6、篡改 5/5、契约 7/7），跨哈希种子 8/8 产物字节全等。
+
 **仍会失败或有限制的情况（如实列出）**：
 - 配置缺关键口径且无法从列名推断时阻断，不产出猜测结果。
 - 测试仪列名若超出已覆盖的变体集合，可能识别失败并登记。
