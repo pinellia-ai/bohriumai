@@ -3,7 +3,7 @@ name: fluorescence-microscopy-panel
 description: |
   荧光显微组图与比例尺 Skill（题面 S03 约定运行时接口：
   make_figure.py <输入目录> <输出目录>）。纯标准库读多页灰度 TIFF
-  （8/16/32bit、II/MM 字节序、Strip/Tile、无压缩/LZW/PackBits），
+  （8/16/32bit、II/MM 字节序、Strip/Tile、无压缩/LZW/PackBits/Deflate），
   元数据经 OME-XML（内嵌 ImageDescription / 目录 *.ome.xml）或同名 JSON 取得，
   物理像素尺寸统一归一 µm（无法识别绝不默认 µm）；核对样品与通道顺序并以元数据实际顺序纠正；
   同一通道跨样品强制共用同一灰度显示范围（附独立拉伸 vs 统一范围对照图为证）；
@@ -106,7 +106,7 @@ cd "$SKILL_DIR" && python3 "make_figure.py" <输入目录> <输出目录>
 
 | 能力 | 实现 | 关键点 |
 | --- | --- | --- |
-| TIFF 读 | `tiff_io.read_tiff` | II/MM、magic 42（43 报错）、IFD 链防环、Strip/Tile、压缩 1/5/32773、SampleFormat 1/2/3 |
+| TIFF 读 | `tiff_io.read_tiff` | II/MM、magic 42（43 报错）、IFD 链防环、Strip/Tile、压缩 1/5/8/32773/32946（Deflate 用标准库 zlib）、SampleFormat 1/2/3 |
 | OME-XML | `tiff_io.parse_ome_xml` | 命名空间无关（`_strip_ns`），只取声明值不臆造 |
 | PNG 写 | `tiff_io.write_png_rgb` | 8bit RGB ctype2，**dpi 写 pHYs**（`ppm=round(dpi/0.0254)`） |
 | SVG | `make_figure.build_svg` | 位图 base64 内嵌 + 文字全部 `<text>` 可编辑 |
@@ -252,7 +252,7 @@ python3 "$SKILL_DIR/scripts/audit_figure.py" <输出目录>
 阻断分支**必产** figure_info.json(`status=blocked`+`block_reason`) / issues.json / changes.md / result.json，
 **绝不因"没有失败项"而报成功**。
 
-BigTIFF、非灰度多通道 TIFF、不支持的压缩方式（非 1/5/32773）、不支持位深 → `TiffError` 如实报错，**不静默返回空图**。
+BigTIFF、非灰度多通道 TIFF、不支持的压缩方式（非 1/5/8/32773/32946）、不支持位深 → `TiffError` 如实报错，**不静默返回空图**。
 
 ## 6. 实测证据（21 场景 + 4 套专项，全部通过）
 
@@ -282,6 +282,14 @@ BigTIFF、非灰度多通道 TIFF、不支持的压缩方式（非 1/5/32773）�
 
 自写编码器与解码器互验，覆盖 II/MM × 无压缩/LZW/PackBits × Strip/Tile × 8/16bit 六种组合，
 外加三种元数据来源、单位换算 10 例、无法识别单位 6 例、PNG pHYs 往返、4 类坏 TIFF 输入。
+
+**第三方写入器交叉验证（v4，关键）**：自写编码器互验只能证自洽。改用**真实 `tifffile`**
+写 5 组多页 16bit TIFF（µm / nm / Tile / **Deflate 压缩** / 各向异性像素），
+逐像素与 `tifffile` 读出的真值对账：**11/11 文件 max_pixel_diff=0**，组图审计 5/5 PASS。
+修复前 Deflate（comp=8/32946，现代 tifffile 常用）直接 `no_readable_sample` blocked。
+另修审计器误报：原图小于版面格子时（真实显微图常见，如 128×96）**整数倍最近邻块复制放大**
+是合规的（不产生新灰度值），旧判据一律禁放大导致正例误 FAIL；现改为核验块内像素严格一致，
+注入真双线性插值篡改仍被 A4 精确检出（rc=1）。
 
 ### 6.4 坏图篡改 8/8 检出
 

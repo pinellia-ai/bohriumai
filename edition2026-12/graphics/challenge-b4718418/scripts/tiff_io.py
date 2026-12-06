@@ -255,8 +255,16 @@ def _decode_page(blob, tags, little, page_index):
             raw += _lzw_decode(chunk)
         elif comp == 32773:
             raw += _packbits_decode(chunk)
+        elif comp in (8, 32946):
+            # Deflate/ZIP（8=Adobe Deflate，32946=旧式 PKZIP）——真实 tifffile /
+            # ImageJ 默认压缩之一，纯标准库 zlib 可解，不需要第三方库。
+            try:
+                raw += zlib.decompress(chunk)
+            except zlib.error:
+                # 有些写入器带 raw deflate（无 zlib 头）
+                raw += zlib.decompress(chunk, -15)
         else:
-            raise TiffError('第 %d 页压缩方式 %d 不支持（支持 1/5/32773），不静默返回空图'
+            raise TiffError('第 %d 页压缩方式 %d 不支持（支持 1/5/8/32773/32946），不静默返回空图'
                             % (page_index, comp))
 
     bpp = bits // 8

@@ -186,9 +186,39 @@ def audit(out_dir):
         ck(abs(ar_embed - ar_img) <= 1e-6, 'A4',
            '面板%d 内嵌位图纵横比 %.6f 与原图 %.6f 不符（视野被裁剪）'
            % (idx, ar_embed, ar_img))
-        ck(p['iw'] <= s['width_px'] and p['ih'] <= s['height_px'], 'A4',
-           '面板%d 内嵌位图 %dx%d 大于原图 %dx%d（疑似插值放大伪造细节）'
-           % (idx, p['iw'], p['ih'], s['width_px'], s['height_px']))
+        # 放大判据：原图小于版面格子时允许**整数倍最近邻块复制**（不产生新灰度值，
+        # 不伪造细节）；只有非整数倍或出现原图不存在的灰度值才判插值伪造。
+        # v4 教训：原来一律禁止放大，导致真实小尺寸显微图（128x96）正例被误报 FAIL。
+        if p['iw'] > s['width_px'] or p['ih'] > s['height_px']:
+            fx = p['iw'] / float(s['width_px'])
+            fy = p['ih'] / float(s['height_px'])
+            integral = (abs(fx - round(fx)) < 1e-9
+                        and abs(fy - round(fy)) < 1e-9
+                        and abs(fx - fy) < 1e-9 and round(fx) >= 2)
+            ck(integral, 'A4',
+               '面板%d 内嵌位图 %dx%d 相对原图 %dx%d 为非整数倍放大'
+               '（疑似插值伪造细节）'
+               % (idx, p['iw'], p['ih'], s['width_px'], s['height_px']))
+            if integral:
+                k = int(round(fx))
+                block_ok = True
+                for by in range(0, p['ih'], k):
+                    for bx in range(0, p['iw'], k):
+                        c0 = p['rgb'][by * p['iw'] + bx]
+                        for dy in range(min(k, p['ih'] - by)):
+                            for dx in range(min(k, p['iw'] - bx)):
+                                if p['rgb'][(by + dy) * p['iw'] + bx + dx] != c0:
+                                    block_ok = False
+                                    break
+                            if not block_ok:
+                                break
+                        if not block_ok:
+                            break
+                    if not block_ok:
+                        break
+                ck(block_ok, 'A4',
+                   '面板%d 放大 %dx 但块内像素不一致（插值伪造细节，非最近邻复制）'
+                   % (idx, k))
         ck(abs(p['w'] - s['panel_width_px']) < 1.5
            and abs(p['h'] - s['panel_height_px']) < 1.5, 'A3',
            '面板%d SVG 尺寸 %gx%g 与记录 %sx%s 不符'
