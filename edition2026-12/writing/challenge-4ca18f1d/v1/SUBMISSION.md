@@ -39,7 +39,7 @@ python3 verify_terms.py --case resources/frozen_materials/cases/C01/input.json -
 | G | 文档 code ↔ 实现双向零缺口 | PASS |
 | I1–I12 | 不变量反例对照 | 12/12 |
 
-**合计 回归 55/55 + 不变量 12/12 = 67/67 PASS。**
+**合计 回归 56/56 + 不变量 12/12 = 68/68 PASS。**
 
 ### 三案产出
 
@@ -65,7 +65,7 @@ C03 六项请求执行结论：
 | CR5 尝试新增 | `existing_term_upgraded`（补真证据，不新建重复条目） |
 | CR6 说明访问限制 | `limitation_recorded` |
 
-## 开发中实测发现并修掉的缺陷（9 项）
+## 开发中实测发现并修掉的缺陷（10 项）
 
 1. **词条式定义全被误判为 term_usage**
    Gold Book 的 `Pore with width not exceeding about 2.0 nm (20 Å).`
@@ -110,7 +110,13 @@ C03 六项请求执行结论：
    （句首主语 / 词条中心词 / `are called X` 命名式）。
    这是本作品里独立核验器发挥作用的直接证据。
 
-9. **产物写回 Skill 包内造成污染**
+9. **版本快照目录被当成待处理案例**
+   GitHub 作品目录下有 `v1/` 快照，里面也有一套 `cases/C0X/input.json`。
+   `find_cases` 递归扫描时把它也当成案例，案例数翻倍且产物写进 v1 污染快照。
+   → 遍历时跳过 `v\d+` / `snapshot-*` / `outputs` 目录；
+   回归 A 组新增 `A_exactly_three_cases` 断言。
+
+10. **产物写回 Skill 包内造成污染**
    冻结案的 `output_directory` 相对 input.json 解析后落在包内，
    每跑一次就在 Skill 目录生成 `outputs/`，污染提交包。
    → 冻结材料的产物一律落到本次运行的输出根；回归 A 组断言包内不被污染。

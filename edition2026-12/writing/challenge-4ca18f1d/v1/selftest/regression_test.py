@@ -81,6 +81,10 @@ def group_a(work):
     dirty = [cid for cid in ('C01', 'C02', 'C03')
              if os.path.isdir(os.path.join(FROZEN, cid, 'outputs'))]
     check('A_package_not_polluted', not dirty, dirty)
+    # **只处理 3 个案例**：版本快照 v1/ 里也有 cases，不得被当成待处理案例
+    res = json.load(open(os.path.join(out, 'result.json'), encoding='utf-8'))
+    check('A_exactly_three_cases', len(res['cases']) == 3,
+          [c['case_id'] for c in res['cases']])
     return out
 
 

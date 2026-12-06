@@ -24,6 +24,8 @@ import sys
 import term_core as tc
 
 CASE_NAMES = ('input.json', 'case.json')
+# 版本快照目录名（v1 / v2 / v1.0 / snapshot-xxx），遍历时跳过
+VERSION_DIR = re.compile(r'^(?:v\d+(?:\.\d+)*|snapshot[-_].*)$', re.I)
 SEARCH_ROOTS = ('/input', '/app/input', '/app/environment', '/environment',
                 '/app', '.')
 OUT_CANDIDATES = ('/app/output', '/output')
@@ -64,9 +66,14 @@ def find_cases(roots=None):
         if not os.path.isdir(root):
             continue
         for dp, dns, fns in os.walk(root):
+            # **必须跳过版本快照目录**（实测真问题）：
+            # GitHub 作品目录下有 v1/ 快照，里面也有一套 cases/C0X/input.json。
+            # 不排除的话会把快照里的案例也当成待处理案例，
+            # 产物写进 v1/ 污染版本快照，且案例数翻倍。
             dns[:] = [d for d in sorted(dns)
                       if d not in ('.git', 'node_modules', '__pycache__',
-                                   '.venv', 'venv', 'raw')]
+                                   '.venv', 'venv', 'raw', 'outputs')
+                      and not VERSION_DIR.match(d)]
             for fn in sorted(fns):
                 if fn not in CASE_NAMES:
                     continue
