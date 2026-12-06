@@ -22,9 +22,13 @@ Skill 包可能被解压到任意目录，**当前工作目录不一定是包目
 本题题面**没有规定** `/input`、`/app` 之类的固定路径，一切以命令行传入的实际路径为准。
 
 ```bash
-# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录。不确定时按序查找：
-#    当前目录 → ./skill → ./skills/* → 上级目录
-ls "make_figure.py" "scripts/make_figure.py" 2>/dev/null
+# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+ls "$SKILL_DIR/make_figure.py" "$SKILL_DIR/scripts/make_figure.py" 2>/dev/null
 
 # 2) 列出输入材料，确认**真实文件名**（不要假设文件名）
 ls -la <输入目录>
@@ -197,9 +201,15 @@ python3 "$SKILL_DIR/make_figure.py" <输入目录> <输出目录>
 
 ### Step 6｜导出与自审（判据组 D4）
 
+**落盘后必跑独立审计**（不可省略）：
+
 ```bash
-python3 scripts/audit_figure.py <输出目录>
+python3 "$SKILL_DIR/scripts/audit_figure.py" <输出目录>
 ```
+
+审计从产物真实字节反解十组判据，落盘 `audit_report.json` 并把结论写回
+`result.verification`（audit_report/passed/total/failed/all_pass）。
+**verification.all_pass=true 才可声称全部判据通过**；有 FAIL 保留 partial 如实登记，不放宽判据。
 
 产物：
 
@@ -212,7 +222,7 @@ python3 scripts/audit_figure.py <输出目录>
 | `comparison.png` | 独立拉伸 vs 统一范围对照 | 只用真实像素两种映射 |
 | `issues.json` | 全部检出问题（code/severity/detail/依据） | 不隐藏 error |
 | `changes.md` | 八节人读说明（口径/通道/范围/比例尺/问题/边界/产物/对照证据） | 真实数据驱动 |
-| `result.json` | 平台统一约定 + contract 四元组 | case_id 原样 |
+| `result.json` | 平台统一约定 + contract 四元组 | case_id 原样；**统一约定四件必含**：`sources`（输入目录/figure.json 的 role/path/sha256/exists + 全部产物清单含 sha256）、`uncertainty`（issues 真实导出）、`changes`（指向 changes.md + sha256）、`case_id`（存在时原样）；脚本 `unify_result` 在成功与 blocked 路径都自动补齐，早期输入不可用也写诚实 result.json |
 
 ## 4. 自审判据（audit_figure.py，十组，从产物字节反解）
 

@@ -50,6 +50,57 @@ DEFAULT_COLORS = ['#4C72B0', '#DD8452', '#55A868', '#C44E52',
 
 # ---------------------------------------------------------------- 基础 IO
 
+
+
+def _sha256_file(path):
+    import hashlib
+    try:
+        with open(path, 'rb') as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def unify_result(result, out_dir, inputs, issues=None, gaps=None,
+                 changes_file='changes.md'):
+    """补齐平台统一约定字段：sources / uncertainty / changes（只增不删）。
+
+    inputs: [(role, path), ...] 真实输入文件；
+    issues/gaps: 脚本已登记的降级/缺口列表（真实导出，不臆造）。
+    """
+    srcs = []
+    for role, p in inputs:
+        if not p:
+            continue
+        srcs.append({'role': role, 'path': str(p),
+                     'sha256': _sha256_file(p) if os.path.isfile(p) else None,
+                     'exists': os.path.isfile(p)})
+    arts = []
+    if os.path.isdir(out_dir):
+        for n in sorted(os.listdir(out_dir)):
+            fp = os.path.join(out_dir, n)
+            if os.path.isfile(fp):
+                arts.append({'path': n, 'bytes': os.path.getsize(fp),
+                             'sha256': _sha256_file(fp)})
+    result['sources'] = {'inputs': srcs, 'artifacts': arts}
+    unc = []
+    for it in (issues or []):
+        if isinstance(it, dict):
+            unc.append({'code': it.get('code') or it.get('problem'),
+                        'severity': it.get('severity', 'warning'),
+                        'detail': str(it.get('detail', it.get('disposition',
+                                                              it.get('name', ''))))[:200]})
+    for g in (gaps or []):
+        if isinstance(g, dict):
+            unc.append({'code': g.get('problem') or g.get('code'),
+                        'severity': g.get('severity', 'warning'),
+                        'detail': str(g.get('disposition', g.get('detail', '')))[:200]})
+    result['uncertainty'] = unc
+    cp = os.path.join(out_dir, changes_file)
+    result['changes'] = {'file': changes_file if os.path.isfile(cp) else None,
+                         'sha256': _sha256_file(cp) if os.path.isfile(cp) else None}
+    return result
+
 def jdump(path, obj):
     with open(path, 'w', encoding='utf-8') as fh:
         json.dump(obj, fh, ensure_ascii=False, indent=1, sort_keys=True)
@@ -1007,12 +1058,15 @@ def write_changes_md(path, stats, cfg, excluded, issues, png_meta, dropped):
 
 # ---------------------------------------------------------------- 主流程
 
-def blocked_exit(out_dir, reason, detail, case_info):
+def blocked_exit(out_dir, reason, detail, case_info, inputs=()):
     os.makedirs(out_dir, exist_ok=True)
     result = {'status': 'blocked', 'status_hint': reason, 'detail': detail,
               'artifacts': [], 'contract_missing': []}
     if case_info.get('case_id') is not None:
         result['case_id'] = case_info['case_id']
+    unify_result(result, out_dir, inputs,
+                 issues=[{'code': reason, 'severity': 'error',
+                          'detail': str(detail)[:200]}])
     jdump(os.path.join(out_dir, 'result.json'), result)
     jdump(os.path.join(out_dir, 'issues.json'),
           {'source': 'make_plot', 'blocked': reason, 'detail': detail})
@@ -1031,32 +1085,32 @@ def main(argv=None):
     os.makedirs(out_dir, exist_ok=True)
     issues = []
     if not os.path.isfile(csv_path):
-        return blocked_exit(out_dir, 'csv_not_found', csv_path, case_info)
+        return blocked_exit(out_dir, 'csv_not_found', csv_path, case_info, inputs=[('raw_csv', csv_path), ('design', design_path)])
     if not os.path.isfile(design_path):
-        return blocked_exit(out_dir, 'design_not_found', design_path, case_info)
+        return blocked_exit(out_dir, 'design_not_found', design_path, case_info, inputs=[('raw_csv', csv_path), ('design', design_path)])
     try:
         with open(design_path, encoding='utf-8-sig') as fh:
             design = json.load(fh)
     except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
-        return blocked_exit(out_dir, 'design_unreadable', str(e)[:200], case_info)
+        return blocked_exit(out_dir, 'design_unreadable', str(e)[:200], case_info, inputs=[('raw_csv', csv_path), ('design', design_path)])
     if not isinstance(design, dict):
         return blocked_exit(out_dir, 'design_not_object', type(design).__name__,
-                            case_info)
+                            case_info, inputs=[('raw_csv', csv_path), ('design', design_path)])
     cfg = parse_design(design, issues)
     if any(i['severity'] == 'error' and i['code'].startswith('design_')
            for i in issues):
         return blocked_exit(out_dir, 'design_incomplete',
                             [i for i in issues if i['severity'] == 'error'],
-                            case_info)
+                            case_info, inputs=[('raw_csv', csv_path), ('design', design_path)])
     rd = read_rows(csv_path, cfg, issues)
     if rd is None:
         return blocked_exit(out_dir, 'csv_unusable',
                             [i for i in issues if i['severity'] == 'error'],
-                            case_info)
+                            case_info, inputs=[('raw_csv', csv_path), ('design', design_path)])
     recs = rd['records']
     if not recs:
         return blocked_exit(out_dir, 'empty_input', 'no valid data rows',
-                            case_info)
+                            case_info, inputs=[('raw_csv', csv_path), ('design', design_path)])
     # 配对键映射（read_rows 已把 pair 缺省为 individual）
     cfg['_pairmap'] = {(r['group'], r['individual']): r['pair'] for r in recs}
     individuals = aggregate(recs, cfg, issues)
@@ -1070,11 +1124,11 @@ def main(argv=None):
     stats = group_stats(individuals, cfg, issues)
     if not any(s['n'] > 0 for s in stats):
         return blocked_exit(out_dir, 'no_valid_individuals',
-                            {'excluded': excluded, 'issues': issues}, case_info)
+                            {'excluded': excluded, 'issues': issues}, case_info, inputs=[('raw_csv', csv_path), ('design', design_path)])
     lay = compute_layout(stats, cfg)
     if lay is None:
         return blocked_exit(out_dir, 'layout_unusable', 'no plottable values',
-                            case_info)
+                            case_info, inputs=[('raw_csv', csv_path), ('design', design_path)])
     pair_links = make_pair_links(stats, cfg, individuals, lay)
     svg = build_svg(stats, lay, cfg, pair_links)
     svg_path = os.path.join(out_dir, 'figure.svg')
@@ -1132,6 +1186,8 @@ def main(argv=None):
               'png_renderer': png_meta.get('renderer') if png_meta else None}
     if case_info.get('case_id') is not None:
         result['case_id'] = case_info['case_id']
+    unify_result(result, out_dir,
+                 [('raw_csv', csv_path), ('design', design_path)], issues=issues)
     jdump(os.path.join(out_dir, 'result.json'), result)
     print('make_plot: status=%s groups=%s n=%s issues=%d'
           % (status, [s['group'] for s in stats],

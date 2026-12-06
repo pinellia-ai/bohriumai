@@ -66,6 +66,9 @@ python3 <包目录>/audit_figure.py <输出目录>
 - **6 类坏图全部检出**。
 - **跨哈希种子 48 个文件字节一致**。
 - 入口可达性：包根入口与 `scripts/` 实体两种调用方式均可用。
+- **result.json 平台统一约定完整（v3）**：成功与全部 blocked 路径均含 `sources`（csv/config 的 role/path/sha256/exists + 产物清单含 sha256）、`uncertainty`（gaps 真实导出）、`changes`（changes.md + sha256）、`case_id`（存在时原样）。
+- **8 处早期失败诚实落盘（v3）**：缺 CSV/坏配置/空输入/无容量列/质量非法/无有效循环/单位不可定/全容量缺失，`_early_blocked` 均写含统一约定字段的 result.json（status=blocked + 真实原因），不再只 print 退出。
+- **审计结论写回 result.verification（v3）**：audit_figure 把 consistency_report 的 status/passed/total/blocking/all_pass 写回 result.json，`all_pass=true` 才声称 A1–A8 全过。
 
 **仍会失败或有限制的情况（如实列出）**：
 - 配置缺关键口径且无法从列名推断时阻断，不产出猜测结果。

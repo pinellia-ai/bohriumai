@@ -535,6 +535,27 @@ def main():
     out_dir = sys.argv[1]
     fails, checks = audit(out_dir)
     uniq = sorted(set(checks))
+    # 审计报告落盘 + 写进 result.json.verification（平台统一约定）
+    import json as _json
+    rep = {'source': 'audit_figure', 'passed': len(checks) - len(fails),
+           'total': len(checks), 'failed': len(fails),
+           'fails': fails[:50], 'checks': uniq,
+           'all_pass': not fails}
+    with open(os.path.join(out_dir, 'audit_report.json'), 'w',
+              encoding='utf-8') as fh:
+        _json.dump(rep, fh, ensure_ascii=False, indent=1, sort_keys=True)
+    rp = os.path.join(out_dir, 'result.json')
+    if os.path.isfile(rp):
+        try:
+            with open(rp, encoding='utf-8') as fh:
+                res = _json.load(fh)
+            res['verification'] = {'audit_report': 'audit_report.json',
+                                   'passed': rep['passed'], 'total': rep['total'],
+                                   'failed': rep['failed'], 'all_pass': rep['all_pass']}
+            with open(rp, 'w', encoding='utf-8') as fh:
+                _json.dump(res, fh, ensure_ascii=False, indent=1, sort_keys=True)
+        except (OSError, ValueError):
+            pass
     if fails:
         print('AUDIT FAIL %d (checks %s)' % (len(fails), ','.join(uniq)))
         for f in fails[:30]:

@@ -75,6 +75,9 @@ python3 <包目录>/audit_digitize.py out/ --meta meta.json
 - **13/13 跨种子字节一致**：`PYTHONHASHSEED=1/999/random` 各跑一遍，6 个产物文件 SHA256 全等（78 个哈希）。
 - **JPEG 解码正确性以第三方裁判验证**：用 PIL 生成真实 JPEG，**基准取 PIL 解码后的图**（不是编码前的原图），逐像素比对四种组合：q95/4:4:4 MAE=0.0253（最大差 2）、q85/4:2:2 MAE=0.3569（最大差 3）、q75/4:2:0 MAE=0.3309（最大差 2）、q60/4:2:0 MAE=0.3418（最大差 3）。PNG 解码逐像素 MAE=0。
 - **入口可达性**：在干净目录模拟评测环境，验证包根入口与 `scripts/` 实体两种调用产物 SHA256 一致，审计 27/27 通过。
+- **result.json 平台统一约定完整（v3）**：成功与全部 blocked 路径的 result.json 均含 `sources`（输入 image/meta 的 role/path/sha256/exists + 全部产物清单含 sha256）、`uncertainty`（issues 真实导出）、`changes`（指向 changes.md + sha256）、`case_id`（存在时原样）。实测 5 项统一约定字段 0 缺失、输入 sha256 齐全。
+- **审计结论写回 result.verification（v3）**：audit_digitize 落盘 audit_report.json 并把 passed/total/failed/all_pass 写回 result.json，`all_pass=true` 才声称判据全过；有 FAIL 保留 partial 不放宽。
+- **审计无 --meta 时轴范围回退修复（v3）**：回退读 metrics.json.calibration（digitize 真实落盘的标定），A3 相对误差从误判的 0.0105 回到真实 0.000105，25/25 PASS——修代码不放宽判据。
 
 **仍会失败或有限制的情况（如实列出）**：
 - **恢复值是视觉估读，不是原始测量记录**。采样密度由像素分辨率决定；原图上被遮挡、重叠或压在图例下的曲线段无法恢复，只能按相邻列插值估计，此类案例会标 `partial`。

@@ -229,6 +229,26 @@ def audit(out_dir, meta_path=None, truth_path=None):
     meta = {}
     if meta_path and os.path.isfile(meta_path):
         meta = json.load(open(meta_path, encoding='utf-8'))
+    else:
+        # 无 --meta 时回退读 metrics.json 的 calibration（digitize 真实落盘的
+        # 标定参数）。否则轴范围未知 → 归一化 span=1 → A3 相对误差放大 100 倍
+        # 误判 FAIL（实测 worst_rel 0.0105 vs 真实 0.000105）。
+        mp = os.path.join(out_dir, 'metrics.json')
+        if os.path.isfile(mp):
+            try:
+                mm = json.load(open(mp, encoding='utf-8'))
+                cal = mm.get('calibration') or {}
+                meta = {'x_axis': {'min': cal.get('x_min'),
+                                   'max': cal.get('x_max')},
+                        'y_axis': {'min': cal.get('y_min'),
+                                   'max': cal.get('y_max'),
+                                   'type': cal.get('y_type')},
+                        'series': [{'name': x.get('name'),
+                                    'color': x.get('color'),
+                                    'type': x.get('type')}
+                                   for x in (mm.get('series') or [])]}
+            except (OSError, ValueError):
+                pass
     xax = pick(meta, 'x_axis', 'xaxis', 'x', default={}) or {}
     yax = pick(meta, 'y_axis', 'yaxis', 'y', default={}) or {}
     yt = norm_key(pick(yax, 'type', 'scale', default='linear'))
@@ -566,6 +586,26 @@ def main(argv=None):
         print('%s %-34s %s' % ('PASS' if it['ok'] else 'FAIL',
                                it['code'], it['detail']))
     d = rep.dump()
+    # 审计报告落盘 + 写进 result.json.verification（平台统一约定：可核验记录）
+    import json as _json
+    d['source'] = 'audit_digitize'
+    d['exit_code'] = code
+    with open(os.path.join(out_dir, 'audit_report.json'), 'w',
+              encoding='utf-8') as fh:
+        _json.dump(d, fh, ensure_ascii=False, indent=1, sort_keys=True)
+    rp = os.path.join(out_dir, 'result.json')
+    if os.path.isfile(rp):
+        try:
+            with open(rp, encoding='utf-8') as fh:
+                res = _json.load(fh)
+            res['verification'] = {'audit_report': 'audit_report.json',
+                                   'passed': d['passed'], 'total': d['total'],
+                                   'failed': d['failed'],
+                                   'all_pass': d['failed'] == 0}
+            with open(rp, 'w', encoding='utf-8') as fh:
+                _json.dump(res, fh, ensure_ascii=False, indent=1, sort_keys=True)
+        except (OSError, ValueError):
+            pass
     print('audit: %d/%d passed, %d failed -> exit %d' %
           (d['passed'], d['total'], d['failed'], code))
     return code

@@ -35,6 +35,57 @@ from xrd_common import parse_color  # noqa: E402
 EXIT_OK, EXIT_ISSUES, EXIT_BLOCKED = 0, 1, 2
 
 
+
+
+def _sha256_file(path):
+    import hashlib
+    try:
+        with open(path, 'rb') as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def unify_result(result, out_dir, inputs, issues=None, gaps=None,
+                 changes_file='changes.md'):
+    """补齐平台统一约定字段：sources / uncertainty / changes（只增不删）。
+
+    inputs: [(role, path), ...] 真实输入文件；
+    issues/gaps: 脚本已登记的降级/缺口列表（真实导出，不臆造）。
+    """
+    srcs = []
+    for role, p in inputs:
+        if not p:
+            continue
+        srcs.append({'role': role, 'path': str(p),
+                     'sha256': _sha256_file(p) if os.path.isfile(p) else None,
+                     'exists': os.path.isfile(p)})
+    arts = []
+    if os.path.isdir(out_dir):
+        for n in sorted(os.listdir(out_dir)):
+            fp = os.path.join(out_dir, n)
+            if os.path.isfile(fp):
+                arts.append({'path': n, 'bytes': os.path.getsize(fp),
+                             'sha256': _sha256_file(fp)})
+    result['sources'] = {'inputs': srcs, 'artifacts': arts}
+    unc = []
+    for it in (issues or []):
+        if isinstance(it, dict):
+            unc.append({'code': it.get('code') or it.get('problem'),
+                        'severity': it.get('severity', 'warning'),
+                        'detail': str(it.get('detail', it.get('disposition',
+                                                              it.get('name', ''))))[:200]})
+    for g in (gaps or []):
+        if isinstance(g, dict):
+            unc.append({'code': g.get('problem') or g.get('code'),
+                        'severity': g.get('severity', 'warning'),
+                        'detail': str(g.get('disposition', g.get('detail', '')))[:200]})
+    result['uncertainty'] = unc
+    cp = os.path.join(out_dir, changes_file)
+    result['changes'] = {'file': changes_file if os.path.isfile(cp) else None,
+                         'sha256': _sha256_file(cp) if os.path.isfile(cp) else None}
+    return result
+
 def jdump(path, obj):
     with open(path, 'w', encoding='utf-8') as fh:
         json.dump(obj, fh, ensure_ascii=False, indent=1, sort_keys=True)
@@ -787,12 +838,15 @@ def write_changes_md(path, cfg, data, frame, frame_src, issues, img_fmt, counts)
         fh.write('\n'.join(lines) + '\n')
 
 
-def blocked_exit(out_dir, reason, detail, case_info):
+def blocked_exit(out_dir, reason, detail, case_info, inputs=()):
     os.makedirs(out_dir, exist_ok=True)
     result = {'status': 'blocked', 'status_hint': reason, 'detail': detail,
               'artifacts': [], 'contract_missing': []}
     if case_info.get('case_id') is not None:
         result['case_id'] = case_info['case_id']
+    unify_result(result, out_dir, inputs,
+                 issues=[{'code': reason, 'severity': 'error',
+                          'detail': str(detail)[:200]}])
     jdump(os.path.join(out_dir, 'result.json'), result)
     jdump(os.path.join(out_dir, 'issues.json'),
           {'source': 'digitize', 'blocked': reason, 'detail': detail})
@@ -812,34 +866,34 @@ def main(argv=None):
     os.makedirs(out_dir, exist_ok=True)
     issues = []
     if not os.path.isfile(img_path):
-        return blocked_exit(out_dir, 'image_not_found', img_path, case_info)
+        return blocked_exit(out_dir, 'image_not_found', img_path, case_info, inputs=[('image', img_path), ('meta', meta_path)])
     if not os.path.isfile(meta_path):
-        return blocked_exit(out_dir, 'meta_not_found', meta_path, case_info)
+        return blocked_exit(out_dir, 'meta_not_found', meta_path, case_info, inputs=[('image', img_path), ('meta', meta_path)])
     try:
         with open(meta_path, encoding='utf-8-sig') as fh:
             meta = json.load(fh)
     except (json.JSONDecodeError, OSError, UnicodeDecodeError) as e:
-        return blocked_exit(out_dir, 'meta_unreadable', str(e)[:200], case_info)
+        return blocked_exit(out_dir, 'meta_unreadable', str(e)[:200], case_info, inputs=[('image', img_path), ('meta', meta_path)])
     if not isinstance(meta, dict):
-        return blocked_exit(out_dir, 'meta_not_object', type(meta).__name__, case_info)
+        return blocked_exit(out_dir, 'meta_not_object', type(meta).__name__, case_info, inputs=[('image', img_path), ('meta', meta_path)])
     cfg = parse_meta(meta, issues)
     if any(i['severity'] == 'error' for i in issues):
         return blocked_exit(out_dir, 'meta_incomplete',
-                            [i for i in issues if i['severity'] == 'error'], case_info)
+                            [i for i in issues if i['severity'] == 'error'], case_info, inputs=[('image', img_path), ('meta', meta_path)])
     try:
         w, h, rows, fmt = read_image(img_path)
     except ImageError as e:
-        return blocked_exit(out_dir, 'image_unreadable', str(e)[:300], case_info)
+        return blocked_exit(out_dir, 'image_unreadable', str(e)[:300], case_info, inputs=[('image', img_path), ('meta', meta_path)])
     except (OSError, ValueError, struct.error) as e:
-        return blocked_exit(out_dir, 'image_unreadable', str(e)[:300], case_info)
+        return blocked_exit(out_dir, 'image_unreadable', str(e)[:300], case_info, inputs=[('image', img_path), ('meta', meta_path)])
     spixels = collect_series_pixels(w, h, rows, cfg, issues)
     allpix = [p for v in spixels.values() for p in v]
     if not allpix:
         return blocked_exit(out_dir, 'no_series_pixels',
-                            {'series': [s['name'] for s in cfg['series']]}, case_info)
+                            {'series': [s['name'] for s in cfg['series']]}, case_info, inputs=[('image', img_path), ('meta', meta_path)])
     frame, frame_src = resolve_frame(w, h, rows, cfg, allpix, issues)
     if frame is None:
-        return blocked_exit(out_dir, 'frame_not_found', frame_src, case_info)
+        return blocked_exit(out_dir, 'frame_not_found', frame_src, case_info, inputs=[('image', img_path), ('meta', meta_path)])
     px2x, px2y = make_calib(frame, cfg)
     data = []
     counts = {s['name']: len(spixels[s['name']]) for s in cfg['series']}
@@ -862,7 +916,7 @@ def main(argv=None):
                              'x_left': b['x_left'], 'x_right': b['x_right']})
     if not data:
         return blocked_exit(out_dir, 'no_data_extracted',
-                            {'counts': counts}, case_info)
+                            {'counts': counts}, case_info, inputs=[('image', img_path), ('meta', meta_path)])
     data = clamp_data(data, cfg, issues)
     # data.csv（表头固定 series,x,y；棒的边界另存 metrics）
     csv_path = os.path.join(out_dir, 'data.csv')
@@ -919,6 +973,8 @@ def main(argv=None):
               'contract_mapping': contract['mapping']}
     if case_info.get('case_id') is not None:
         result['case_id'] = case_info['case_id']
+    unify_result(result, out_dir,
+                 [('image', img_path), ('meta', meta_path)], issues=issues)
     jdump(os.path.join(out_dir, 'result.json'), result)
     print('digitize: status=%s series=%s points=%s frame=%s issues=%d'
           % (status, [s['name'] for s in cfg['series']],

@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""包根入口：`audit_digitize.py <输出目录> [--meta meta.json] [--truth truth.json]`。
+"""包根入口：`audit_digitize.py` —— 转发到 scripts/audit_digitize.py（实现单一，本文件零业务逻辑）。
 
-实现只有一份（scripts/audit_digitize.py），本文件仅做路径转发。
+评测机把 Skill 装到独立目录，agent 工作目录通常不是包目录，
+直接 `python3 scripts/audit_digitize.py` 会 FileNotFound。本入口保证：
+    python3 <包目录>/audit_digitize.py ...
+    python3 <包目录>/scripts/audit_digitize.py ...
+两种调用等价。
 """
 import os
 import sys

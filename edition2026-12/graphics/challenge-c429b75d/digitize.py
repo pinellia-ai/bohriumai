@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""包根入口：题面接口 `digitize.py <图片> <meta.json> <输出目录>`。
+"""包根入口：`digitize.py` —— 转发到 scripts/digitize.py（实现单一，本文件零业务逻辑）。
 
-评测机把 Skill 包解到任意目录，agent 在工作目录按题面原文调用脚本名。
-脚本实体在 scripts/ 下，故包根提供同名转发入口，保证以下调用全部可用：
-    python3 digitize.py <图片> <meta.json> <输出目录>
+评测机把 Skill 装到独立目录，agent 工作目录通常不是包目录，
+直接 `python3 scripts/digitize.py` 会 FileNotFound。本入口保证：
     python3 <包目录>/digitize.py ...
-    python3 scripts/digitize.py ...
-实现只有一份（scripts/digitize.py），本文件不含任何业务逻辑。
+    python3 <包目录>/scripts/digitize.py ...
+两种调用等价。
 """
 import os
 import sys

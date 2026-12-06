@@ -63,6 +63,9 @@ python3 <包目录>/fix_figure.py <图稿包目录> <输出目录>
 - 重导出路径：验证优先走包内 `tools/svg2png.py`，`export_log` 如实记录 `package_tools_svg2png`；工具缺失时降级并登记 `stdlib_scanline_degraded`。
 - 跨哈希种子重复运行产物字节一致。
 - 入口可达性：包根入口与 `scripts/` 实体两种调用方式均可用。
+- **result.json 平台统一约定完整（v3）**：成功与全部 blocked 路径均含 `sources`（图稿包/data.json/figure.svg 的 role/path/sha256/exists + 产物清单含 sha256）、`uncertainty`（未决项真实导出）、`changes`（changes.md + sha256）、`case_id`（存在时原样）。
+- **5 处早期失败诚实落盘（v3）**：缺图稿包/data.json 不可读/schema 非法/SVG 不可读/无文本元素，`_early_blocked` 均写含统一约定字段的 result.json（status=blocked + 真实原因）。
+- **verification 由 X8 一致性真实导出（v3）**：result.verification 含 consistency_report/x8_coverage/x8_checked/protected_paths_unchanged/all_pass（= checked 且 coverage≥0.90 且保护曲线零篡改），非自报；不满足时如实 partial。
 
 **仍会失败或有限制的情况（如实列出）**：
 - 只支持约定的双面板模板；模板结构差异过大时解析会阻断而非硬猜。

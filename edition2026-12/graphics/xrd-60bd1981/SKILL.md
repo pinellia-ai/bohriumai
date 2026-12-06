@@ -19,9 +19,13 @@ Skill 包可能被解压到任意目录，**当前工作目录不一定是包目
 本题题面**没有规定** `/input`、`/app` 之类的固定路径，一切以命令行传入的实际路径为准。
 
 ```bash
-# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录。不确定时按序查找：
-#    当前目录 → ./skill → ./skills/* → 上级目录
-ls "fix_figure.py" "scripts/fix_figure.py" 2>/dev/null
+# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+ls "$SKILL_DIR/fix_figure.py" "$SKILL_DIR/scripts/fix_figure.py" 2>/dev/null
 
 # 2) 列出输入材料，确认**真实文件名**（不要假设文件名）
 ls -la <输入目录>
@@ -70,6 +74,13 @@ cd "$SKILL_DIR" && python3 "fix_figure.py" <图稿包目录> <输出目录>
 4. **运行时脚本接口（题面明文）**：`fix_figure.py <图稿包目录> <输出目录>`。图稿包 = figure.svg + figure.png + data.json + tools/svg2png.py（以输入实际文件为准）。
 5. **路径**：过程写 `<工作目录>/`；最终产物写 `<输出目录>/`（figure.svg / figure.png / issues.json / result.json + 对账产物）。
 6. **尽早落盘**：先写最小可用 result.json（status=partial）再增强；中断时已落盘内容诚实合法。
+   **result.json 必含平台统一约定四件**：`sources`（图稿包/data.json/figure.svg 的 role/path/sha256/exists + 全部产物清单含 sha256）、
+   `uncertainty`（未决项真实导出）、`changes`（指向 changes.md + sha256）、`case_id`（存在时原样）——脚本 `unify_result` 自动补齐。
+   **早期失败也诚实落盘**：缺图稿包/坏 data.json/SVG 无文本等 blocked 场景，`_early_blocked` 仍写含统一约定字段的
+   result.json（status=blocked + 真实原因），绝不空手退出。
+   **verification 由 X8 一致性真实导出**（非自报）：`consistency_report` / `x8_coverage` / `x8_checked` /
+   `protected_paths_unchanged` / `all_pass`（= checked 且 coverage≥0.90 且保护曲线零篡改）。
+   **all_pass=true 才可声称修复核验通过**；coverage 不足或保护路径被触碰时如实 partial，不放宽判据。
 7. **预算**：64 模型请求 / 900 秒 / 16384 token。解析/核验/修复全部脚本化一次完成；模型只做未决项裁定与 result.json 汇总。
 8. **真实性**：结果如实说明运行状态/来源/限制；不捏造科学数据或未完成的软件检查；一致性核验是独立基准几何覆盖口径（降级渲染器差异如实登记），不冒充专业渲染器逐像素全等。
 
@@ -92,7 +103,7 @@ cd "$SKILL_DIR" && python3 "fix_figure.py" <图稿包目录> <输出目录>
 ### Step 0.5 工具链探测（导出前必做）
 
 ```bash
-python3 scripts/fix_figure.py <包目录> <输出目录>   # 内部自动探测并落盘 tool_probe.json
+python3 "$SKILL_DIR/scripts/fix_figure.py" <包目录> <输出目录>   # 内部自动探测并落盘 tool_probe.json
 ```
 
 探测项：包内约定转换器 tools/svg2png.py（存在性）；系统渲染工具（rsvg-convert/inkscape/cairosvg/pdftoppm/gs/mutool/convert）；可选 Python 模块（cairosvg/PIL/numpy/matplotlib/svglib/reportlab）。**声明/约定工具优先，探测失败如实登记不装不猜**；转换器不可用走捆绑 svg_raster.py 纯标准库降级（标 ok_degraded）。
@@ -100,7 +111,7 @@ python3 scripts/fix_figure.py <包目录> <输出目录>   # 内部自动探测�
 ## 3. 自查修复流水线 — `scripts/fix_figure.py`（X1–X8）
 
 ```bash
-python3 scripts/fix_figure.py <图稿包目录> <输出目录>/
+python3 "$SKILL_DIR/scripts/fix_figure.py" <图稿包目录> <输出目录>/
 # 产物：figure.svg（修复后矢量）/ figure.png（重导出位图）/ issues.json（逐项问题与修复）
 #      / repair_log.json（改动留痕）/ tool_probe.json / consistency_report.json
 # 退出码：0=修复完成且一致性通过；1=有未决阻断/一致性不达标/空输入；2=输入不可用

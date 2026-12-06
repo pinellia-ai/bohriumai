@@ -43,6 +43,57 @@ DEFAULT_DPI = 300
 
 # ---------------------------------------------------------------- 基础工具
 
+
+
+def _sha256_file(path):
+    import hashlib
+    try:
+        with open(path, 'rb') as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def unify_result(result, out_dir, inputs, issues=None, gaps=None,
+                 changes_file='changes.md'):
+    """补齐平台统一约定字段：sources / uncertainty / changes（只增不删）。
+
+    inputs: [(role, path), ...] 真实输入文件；
+    issues/gaps: 脚本已登记的降级/缺口列表（真实导出，不臆造）。
+    """
+    srcs = []
+    for role, p in inputs:
+        if not p:
+            continue
+        srcs.append({'role': role, 'path': str(p),
+                     'sha256': _sha256_file(p) if os.path.isfile(p) else None,
+                     'exists': os.path.isfile(p)})
+    arts = []
+    if os.path.isdir(out_dir):
+        for n in sorted(os.listdir(out_dir)):
+            fp = os.path.join(out_dir, n)
+            if os.path.isfile(fp):
+                arts.append({'path': n, 'bytes': os.path.getsize(fp),
+                             'sha256': _sha256_file(fp)})
+    result['sources'] = {'inputs': srcs, 'artifacts': arts}
+    unc = []
+    for it in (issues or []):
+        if isinstance(it, dict):
+            unc.append({'code': it.get('code') or it.get('problem'),
+                        'severity': it.get('severity', 'warning'),
+                        'detail': str(it.get('detail', it.get('disposition',
+                                                              it.get('name', ''))))[:200]})
+    for g in (gaps or []):
+        if isinstance(g, dict):
+            unc.append({'code': g.get('problem') or g.get('code'),
+                        'severity': g.get('severity', 'warning'),
+                        'detail': str(g.get('disposition', g.get('detail', '')))[:200]})
+    result['uncertainty'] = unc
+    cp = os.path.join(out_dir, changes_file)
+    result['changes'] = {'file': changes_file if os.path.isfile(cp) else None,
+                         'sha256': _sha256_file(cp) if os.path.isfile(cp) else None}
+    return result
+
 def jdump(path, obj):
     with open(path, 'w', encoding='utf-8') as fh:
         json.dump(obj, fh, ensure_ascii=False, indent=1, sort_keys=True)
@@ -1169,7 +1220,7 @@ def _png_to_raw_rgb(blob, w, h):
 
 # ---------------------------------------------------------------- 主流程
 
-def blocked_exit(out_dir, reason, detail, case_info, extra=None):
+def blocked_exit(out_dir, reason, detail, case_info, extra=None, inputs=()):
     os.makedirs(out_dir, exist_ok=True)
     info = {'status': 'blocked', 'block_reason': reason, 'detail': detail,
             'samples': [], 'channels': {}, 'artifacts': []}
@@ -1191,6 +1242,9 @@ def blocked_exit(out_dir, reason, detail, case_info, extra=None):
            'contract_satisfied': contract['satisfied'],
            'contract_missing': contract['missing'],
            'outputs': sorted(os.listdir(out_dir))}
+    unify_result(res, out_dir, inputs,
+                 issues=[{'code': reason, 'severity': 'error',
+                          'detail': str(detail)[:200]}])
     jdump(os.path.join(out_dir, 'result.json'), res)
     print('BLOCKED %s: %s' % (reason, detail))
     return EXIT_BLOCKED
@@ -1207,18 +1261,18 @@ def main(argv=None):
     case_info = load_case_json(in_dir, a.config or os.path.join(in_dir, 'figure.json'))
 
     if not os.path.isdir(in_dir):
-        return blocked_exit(out_dir, 'input_dir_missing', '输入目录不存在：%s' % in_dir, case_info)
+        return blocked_exit(out_dir, 'input_dir_missing', '输入目录不存在：%s' % in_dir, case_info, inputs=[('input_dir', in_dir)])
     try:
         cfg, cfg_path = load_config(in_dir)
     except (ValueError, OSError, json.JSONDecodeError) as exc:
-        return blocked_exit(out_dir, 'config_unreadable', str(exc)[:300], case_info)
+        return blocked_exit(out_dir, 'config_unreadable', str(exc)[:300], case_info, inputs=[('input_dir', in_dir)])
     case_info = load_case_json(in_dir, cfg_path) or case_info
 
     issues = []
     samples = resolve_samples(cfg, in_dir)
     if not samples:
         return blocked_exit(out_dir, 'no_samples',
-                            'figure.json 未声明任何样品（samples 为空）', case_info)
+                            'figure.json 未声明任何样品（samples 为空）', case_info, inputs=[('input_dir', in_dir)])
 
     samples_data = []
     for s in samples:
@@ -1251,7 +1305,8 @@ def main(argv=None):
     if not samples_data:
         return blocked_exit(out_dir, 'no_readable_sample',
                             '所有样品均无法读取（见 issues.json）', case_info,
-                            {'issues_count': len(issues)})
+                            {'issues_count': len(issues)},
+                            inputs=[('input_dir', in_dir)])
 
     # 尺寸一致性（同组图内不同尺寸允许，但需登记）
     sizes = sorted({(sd['width'], sd['height']) for sd in samples_data})
@@ -1265,7 +1320,7 @@ def main(argv=None):
     ranges, range_detail, range_mode = resolve_display_ranges(cfg, samples_data, issues)
     if not ranges:
         return blocked_exit(out_dir, 'display_range_unresolved',
-                            '无法确定任何通道的显示范围', case_info)
+                            '无法确定任何通道的显示范围', case_info, inputs=[('input_dir', in_dir)])
 
     include_merge = bool(cfg.get('include_merge', True)) and len(
         {nm for sd in samples_data for nm in sd['order']}) >= 2
@@ -1505,6 +1560,8 @@ def main(argv=None):
            'contract_missing': contract['missing'],
            'contract_mapping': contract['mapping'],
            'outputs': sorted(os.listdir(out_dir))}
+    unify_result(res, out_dir, [('input_dir', in_dir),
+                                ('config', cfg_path)], issues=issues)
     jdump(os.path.join(out_dir, 'result.json'), res)
     print('figure %dx%d @%ddpi samples=%d channels=%d merge=%s'
           % (W, H, dpi, len(samples_data), len(ranges), include_merge))

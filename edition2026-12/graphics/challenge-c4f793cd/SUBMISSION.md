@@ -68,6 +68,8 @@ python3 <包目录>/audit_plot.py <输出目录> <raw.csv> <design.json>
 - **28/28 跨哈希种子文件字节一致**。
 - 600dpi 实测：PNG pHYs = 23622 px/m，实测 599.9988 dpi。
 - 入口可达性：包根入口与 `scripts/` 实体两种调用方式均可用。
+- **result.json 平台统一约定完整（v3）**：成功与全部 blocked 路径均含 `sources`（raw.csv/design.json 的 role/path/sha256/exists + 产物清单含 sha256）、`uncertainty`（issues 真实导出）、`changes`（changes.md + sha256）、`case_id`（存在时原样）；早期输入不可用也写诚实 result.json（status=blocked + 真实原因），绝不空手退出。
+- **审计结论写回 result.verification（v3）**：audit_plot 把 audit_report/status/checks/blocking/all_pass 写回 result.json，`all_pass=true` 才声称判据全过。
 
 **仍会失败或有限制的情况（如实列出）**：
 - n=1 的组误差线不可计算，标 `partial` 并在 caption 说明，不编造误差。

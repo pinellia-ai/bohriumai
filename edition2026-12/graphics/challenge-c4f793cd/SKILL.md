@@ -11,9 +11,13 @@ Skill 包可能被解压到任意目录，**当前工作目录不一定是包目
 本题题面**没有规定** `/input`、`/app` 之类的固定路径，一切以命令行传入的实际路径为准。
 
 ```bash
-# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录。不确定时按序查找：
-#    当前目录 → ./skill → ./skills/* → 上级目录
-ls "make_plot.py" "scripts/make_plot.py" 2>/dev/null
+# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+ls "$SKILL_DIR/make_plot.py" "$SKILL_DIR/scripts/make_plot.py" 2>/dev/null
 
 # 2) 列出输入材料，确认**真实文件名**（不要假设文件名）
 ls -la <输入目录>
@@ -45,11 +49,12 @@ cd "$SKILL_DIR" && python3 "make_plot.py" <raw.csv> <design.json> <输出目录>
 - 每个 `required:true` 项必须落盘真实内容（从已产出文件复制真实字节，禁止空壳）。
 - 键名/扩展名映射见 `scripts/make_plot.py` 的 `_ALIAS_BY_KEY/_ALIAS_BY_EXT`；无法满足的必填项如实登记 `contract_missing` 并置 `status=partial`，**绝不造空文件充数**。
 - 无 case.json 时按题面通用契约产出：`figure.svg` + `figure.png`(600dpi) + `caption.txt`(英文) + `result.json`（另附 metrics.json / changes.md / issues.json 宁多勿缺）。
-- `result.json` 必含 `status`（ok/partial/blocked）、契约四字段（source/required/satisfied/missing）、逐组 n 与中心值、误差线类型与尺度回显。
+- `result.json` 必含 `status`（ok/partial/blocked）、契约四字段（source/required/satisfied/missing）、逐组 n 与中心值、误差线类型与尺度回显，**以及平台统一约定四件**：`sources`（输入 raw.csv/design.json 的 role/path/sha256/exists + 全部产物清单含 sha256）、`uncertainty`（issues 真实导出，不隐藏降级）、`changes`（指向 changes.md + sha256）、`case_id`（存在时原样）。脚本 `unify_result` 在成功与 blocked 路径都自动补齐，**早期输入不可用也写诚实 result.json（status=blocked + 真实原因），绝不空手退出**。
+- **落盘后必跑独立审计**：`python3 "$SKILL_DIR/scripts/audit_plot.py" <输出目录>`，审计结论写回 `result.verification`（audit_report/status/checks/blocking/all_pass）。**verification.all_pass=true 才可声称全部判据通过**；有 blocking 保留 partial 如实登记，不放宽判据。
 
 **题面接口（组织方权威定义）：**
 ```
-python3 scripts/make_plot.py <raw.csv> <design.json> <输出目录>
+python3 "$SKILL_DIR/scripts/make_plot.py" <raw.csv> <design.json> <输出目录>
 ```
 输入只有 raw.csv（原始数据表）与 design.json（实验设计）。输出目录不存在则自建。
 
@@ -83,7 +88,7 @@ python3 scripts/make_plot.py <raw.csv> <design.json> <输出目录>
 
 ```
 Step 0  读 case.json（若存在） 契约（见上）
-Step 1  python3 scripts/make_plot.py <raw.csv> <design.json> <out>
+Step 1  python3 "$SKILL_DIR/scripts/make_plot.py" <raw.csv> <design.json> <out>
         ├─ 读 design → 规范化口径（缺失即 blocked）
         ├─ 读 raw → 缺失/非数值行登记丢弃（不插值不补造）
         ├─ 技术重复聚合到个体（对数口径在 log10 尺度；非正值登记剔除）
@@ -96,7 +101,7 @@ Step 1  python3 scripts/make_plot.py <raw.csv> <design.json> <out>
         │   配对剔除数、抖动声明、无显著性检验声明、600dpi 与渲染器）
         └─ metrics.json / changes.md / issues.json / result.json（契约复制）
 Step 2  看 stdout：status=ok 即完成；partial 看 issues.json 决定是否可接受
-Step 3  （推荐）python3 scripts/audit_plot.py <out> <raw.csv> <design.json>
+Step 3  （推荐）python3 "$SKILL_DIR/scripts/audit_plot.py" <out> <raw.csv> <design.json>
         十组判据从产物字节独立反解对账（含 A0 第二条独立计算路径复核）
 Step 4  audit ALL PASS → 交付；FAIL → 按 blocking 判据定位修复重跑
 Step 5  预算内先落盘最小可用结果再增强（脚本单命令即全量，天然满足）

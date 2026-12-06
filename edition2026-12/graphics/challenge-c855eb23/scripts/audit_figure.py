@@ -327,6 +327,22 @@ def main():
         print('usage: audit_figure.py <输出目录>')
         return 2
     rep, rc = audit(sys.argv[1])
+    # 审计结果写进 result.json.verification（平台统一约定：可核验记录）
+    rp = os.path.join(sys.argv[1], 'result.json')
+    if os.path.isfile(rp):
+        try:
+            with open(rp, encoding='utf-8') as fh:
+                res = json.load(fh)
+            res['verification'] = {'audit_report': 'consistency_report.json',
+                                   'status': rep.get('status'),
+                                   'passed': rep.get('passed'),
+                                   'total': rep.get('total'),
+                                   'blocking': rep.get('blocking', 0),
+                                   'all_pass': not rep.get('blocking')}
+            with open(rp, 'w', encoding='utf-8') as fh:
+                json.dump(res, fh, ensure_ascii=False, indent=1, sort_keys=True)
+        except (OSError, ValueError):
+            pass
     print('audit_figure: %s passed=%s/%s blocking=%s' % (
         rep.get('status'), rep.get('passed'), rep.get('total'), rep.get('blocking')))
     for c in rep.get('checks', []):

@@ -19,9 +19,13 @@ Skill 包可能被解压到任意目录，**当前工作目录不一定是包目
 本题题面**没有规定** `/input`、`/app` 之类的固定路径，一切以命令行传入的实际路径为准。
 
 ```bash
-# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录。不确定时按序查找：
-#    当前目录 → ./skill → ./skills/* → 上级目录
-ls "plot_cycles.py" "scripts/plot_cycles.py" 2>/dev/null
+# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+ls "$SKILL_DIR/plot_cycles.py" "$SKILL_DIR/scripts/plot_cycles.py" 2>/dev/null
 
 # 2) 列出输入材料，确认**真实文件名**（不要假设文件名）
 ls -la <输入目录>
@@ -98,12 +102,12 @@ cd "$SKILL_DIR" && python3 "plot_cycles.py" <数据.csv> <要求.json> <输出�
 ## 3. 作图流水线 — `scripts/plot_cycles.py`
 
 ```bash
-python3 scripts/plot_cycles.py <数据.csv> <要求.json> <输出目录>/
+python3 "$SKILL_DIR/scripts/plot_cycles.py" <数据.csv> <要求.json> <输出目录>/
 # 产物：figure.svg（必要，真实矢量）/ figure.png（可选预览，降级光栅化）
 #      / metrics.json（逐循环真实指标 + 换算链 + 轴范围 + 单位解析）
 #      / step_log.json（列名映射 + 逐行工步识别依据）/ gaps.json（缺失登记）
 # 退出码：0=作图完成；1=无有效循环/空输入（阻断，落盘诊断产物）；2=输入不可用
-python3 scripts/audit_figure.py <输出目录>/     # 图文独立对账，产 consistency_report.json
+python3 "$SKILL_DIR/scripts/audit_figure.py" <输出目录>/     # 图文独立对账，产 consistency_report.json
 ```
 
 ### 3.1 工步与循环识别（第 ① 维度）
@@ -159,7 +163,7 @@ python3 scripts/audit_figure.py <输出目录>/     # 图文独立对账，产 c
 ## 4. 图文独立对账 — `scripts/audit_figure.py`（第 ④ 维度后半）
 
 ```bash
-python3 scripts/audit_figure.py <输出目录>/
+python3 "$SKILL_DIR/scripts/audit_figure.py" <输出目录>/
 # consistency_report.json：checks[] / blocking[] / passed / total
 # 退出码 0=全通过；1=有 blocking；2=输入不可用
 ```
@@ -215,9 +219,27 @@ G03 型（含 before_after.png）、G04 型（labels_check.json）、S01 型（s
   "valid_cycles": 0, "total_cycles": 0,
   "gaps_count": 0,
   "consistency": {"passed": 9, "total": 9, "blocking": []},
-  "uncertainty_notes": ["缺失登记与降级声明如实列出"]
+  "uncertainty_notes": ["缺失登记与降级声明如实列出"],
+  "sources": {"inputs": [{"role": "csv", "path": "...", "sha256": "...", "exists": true},
+                          {"role": "config", "path": "...", "sha256": "...", "exists": true}],
+               "artifacts": [{"path": "figure.svg", "bytes": 0, "sha256": "..."}]},
+  "uncertainty": [{"code": "capacity_unit_unresolved", "severity": "warning", "detail": "..."}],
+  "changes": {"file": "changes.md", "sha256": "..."},
+  "verification": {"audit_report": "consistency_report.json", "status": "ok",
+                    "passed": 9, "total": 9, "blocking": 0, "all_pass": true}
 }
 ```
+
+**平台统一约定四件（必含，脚本 `unify_result` 自动补齐，成功与 blocked 路径都写）**：
+`sources`（输入文件 role/path/sha256/exists + 全部产物清单含 sha256）、
+`uncertainty`（gaps/issues 真实导出，不隐藏降级）、
+`changes`（指向 changes.md + sha256）、`case_id`（存在 case.json 时原样）。
+**早期失败也诚实落盘**：缺 CSV/坏配置/空输入/单位不可定等 blocked 场景，
+`_early_blocked` 仍写含统一约定字段的 result.json（status=blocked + 真实原因），绝不空手退出。
+
+**落盘后必跑独立审计**：`python3 "$SKILL_DIR/scripts/audit_figure.py" <输出目录>`，
+审计结论写回 `result.verification`（指向 consistency_report.json）。
+**verification.all_pass=true 才可声称全部判据通过**；有 blocking 保留 partial 如实登记，不放宽判据。
 
 ## 6. 异常处置表
 

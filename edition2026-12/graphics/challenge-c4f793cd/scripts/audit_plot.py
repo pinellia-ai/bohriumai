@@ -550,6 +550,21 @@ def main():
     if rep.get('status') == 'input_unusable':
         print('INPUT UNUSABLE: %s' % rep, file=sys.stderr)
         return 2
+    # 审计结果写进 result.json.verification（平台统一约定：可核验记录）
+    rp = os.path.join(out_dir, 'result.json')
+    if os.path.isfile(rp):
+        try:
+            with open(rp, encoding='utf-8') as fh:
+                res = json.load(fh)
+            res['verification'] = {'audit_report': 'audit_report.json',
+                                   'status': rep.get('status'),
+                                   'checks': len(rep.get('checks', [])),
+                                   'blocking': rep.get('blocking', 0),
+                                   'all_pass': not rep.get('blocking')}
+            with open(rp, 'w', encoding='utf-8') as fh:
+                json.dump(res, fh, ensure_ascii=False, indent=1, sort_keys=True)
+        except (OSError, ValueError):
+            pass
     for c in rep['checks']:
         print('%s %s' % ('PASS' if c['pass'] else 'FAIL', c['id']))
         if not c['pass']:

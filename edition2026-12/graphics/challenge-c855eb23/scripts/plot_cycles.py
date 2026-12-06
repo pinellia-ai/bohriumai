@@ -552,6 +552,57 @@ def build_svg(metrics, cfg, meta):
 
 # ---------------------------------------------------------------- case.json 发现
 
+
+
+def _sha256_file(path):
+    import hashlib
+    try:
+        with open(path, 'rb') as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def unify_result(result, out_dir, inputs, issues=None, gaps=None,
+                 changes_file='changes.md'):
+    """补齐平台统一约定字段：sources / uncertainty / changes（只增不删）。
+
+    inputs: [(role, path), ...] 真实输入文件；
+    issues/gaps: 脚本已登记的降级/缺口列表（真实导出，不臆造）。
+    """
+    srcs = []
+    for role, p in inputs:
+        if not p:
+            continue
+        srcs.append({'role': role, 'path': str(p),
+                     'sha256': _sha256_file(p) if os.path.isfile(p) else None,
+                     'exists': os.path.isfile(p)})
+    arts = []
+    if os.path.isdir(out_dir):
+        for n in sorted(os.listdir(out_dir)):
+            fp = os.path.join(out_dir, n)
+            if os.path.isfile(fp):
+                arts.append({'path': n, 'bytes': os.path.getsize(fp),
+                             'sha256': _sha256_file(fp)})
+    result['sources'] = {'inputs': srcs, 'artifacts': arts}
+    unc = []
+    for it in (issues or []):
+        if isinstance(it, dict):
+            unc.append({'code': it.get('code') or it.get('problem'),
+                        'severity': it.get('severity', 'warning'),
+                        'detail': str(it.get('detail', it.get('disposition',
+                                                              it.get('name', ''))))[:200]})
+    for g in (gaps or []):
+        if isinstance(g, dict):
+            unc.append({'code': g.get('problem') or g.get('code'),
+                        'severity': g.get('severity', 'warning'),
+                        'detail': str(g.get('disposition', g.get('detail', '')))[:200]})
+    result['uncertainty'] = unc
+    cp = os.path.join(out_dir, changes_file)
+    result['changes'] = {'file': changes_file if os.path.isfile(cp) else None,
+                         'sha256': _sha256_file(cp) if os.path.isfile(cp) else None}
+    return result
+
 def load_case_json(*hint_paths):
     """定位并读取 case.json（权威 output_contract / case_id 来源）。
 
@@ -649,7 +700,7 @@ def write_changes_md(path, metrics, meta, gaps, unit_resolution, valid_n, png_no
 
 
 def emit_contract_outputs(out_dir, cfg, metrics, meta, gaps, unit_resolution,
-                          valid_n, png_note, artifacts):
+                          valid_n, png_note, artifacts, inputs=()):
     """按 case.json output_contract 落地全部必填产物；无契约时产通用全集合。
 
     纪律：只做「已真实产出内容 → 契约要求的文件名」的映射与复制，
@@ -712,6 +763,7 @@ def emit_contract_outputs(out_dir, cfg, metrics, meta, gaps, unit_resolution,
     cid = cfg.get('case_id') or cfg.get('_case_id')
     if cid is not None:
         result['case_id'] = cid
+    unify_result(result, out_dir, inputs, gaps=gaps)
     with open(os.path.join(out_dir, 'result.json'), 'w', encoding='utf-8') as fh:
         json.dump(result, fh, ensure_ascii=False, indent=1, sort_keys=True)
     return {'contract_source': source, 'required': required,
@@ -719,6 +771,18 @@ def emit_contract_outputs(out_dir, cfg, metrics, meta, gaps, unit_resolution,
 
 
 # ---------------------------------------------------------------- 主流程
+
+
+def _early_blocked(out_dir, reason, detail, inputs):
+    """早期输入不可用：仍写诚实 result.json（统一约定），不空手退出。"""
+    os.makedirs(out_dir, exist_ok=True)
+    res = {'status': 'blocked', 'status_hint': reason, 'detail': str(detail)[:300]}
+    unify_result(res, out_dir, inputs,
+                 issues=[{'code': reason, 'severity': 'error',
+                          'detail': str(detail)[:200]}])
+    with open(os.path.join(out_dir, 'result.json'), 'w', encoding='utf-8') as fh:
+        json.dump(res, fh, ensure_ascii=False, indent=1, sort_keys=True)
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -730,6 +794,8 @@ def main():
     for p in (a.csv_path, a.config_path):
         if not os.path.isfile(p):
             print('INPUT_UNUSABLE missing: %s' % p)
+            _early_blocked(a.out_dir, 'input_missing', p,
+                           [('csv', a.csv_path), ('config', a.config_path)])
             return 2
 
     def bad(x):
@@ -739,6 +805,8 @@ def main():
             cfg = json.load(fh, parse_constant=bad)
     except (json.JSONDecodeError, ValueError, UnicodeDecodeError, OSError) as e:
         print('INPUT_UNUSABLE config: %s' % str(e)[:200])
+        _early_blocked(a.out_dir, 'config_unusable', str(e)[:200],
+                       [('csv', a.csv_path), ('config', a.config_path)])
         return 2
     try:
         with open(a.csv_path, encoding='utf-8-sig', newline='') as fh:
@@ -753,13 +821,19 @@ def main():
             rows = list(rdr)
     except (OSError, UnicodeDecodeError, csv.Error) as e:
         print('INPUT_UNUSABLE csv: %s' % str(e)[:200])
+        _early_blocked(a.out_dir, 'csv_unusable', str(e)[:200],
+                       [('csv', a.csv_path), ('config', a.config_path)])
         return 2
     if not rows:
         print('EMPTY_INPUT: CSV 无数据行')
+        _early_blocked(a.out_dir, 'empty_input', 'CSV 无数据行',
+                       [('csv', a.csv_path), ('config', a.config_path)])
         return 1
     mapping, unmapped = map_columns(header)
     if 'capacity' not in mapping and 'discharge_capacity' not in mapping and 'charge_capacity' not in mapping:
         print('INPUT_UNUSABLE: 无可识别容量列（header=%s）' % header)
+        _early_blocked(a.out_dir, 'no_capacity_column', header,
+                       [('csv', a.csv_path), ('config', a.config_path)])
         return 2
     # 活性物质量校验（比容量换算必需；缺失则只作绝对容量口径并登记）
     mass = cfg.get('active_mass_g')
@@ -774,6 +848,10 @@ def main():
         if mass is None or mass <= 0:
             print('INPUT_UNUSABLE: active_mass 无效（原始声明 g=%s mg=%s，归一后=%s）'
                   % (cfg.get('active_mass_g'), cfg.get('active_mass_mg'), mass))
+            _early_blocked(a.out_dir, 'active_mass_invalid',
+                           'g=%s mg=%s norm=%s' % (cfg.get('active_mass_g'),
+                                                  cfg.get('active_mass_mg'), mass),
+                           [('csv', a.csv_path), ('config', a.config_path)])
             return 2
         cfg['active_mass_g'] = mass
     gaps_cfg = []
@@ -818,6 +896,8 @@ def main():
     gaps.extend(gaps_cfg)
     if not cycles:
         print('EMPTY_INPUT: 无有效循环（工步识别 0 段）')
+        _early_blocked(a.out_dir, 'no_valid_cycles', '工步识别 0 段',
+                       [('csv', a.csv_path), ('config', a.config_path)])
         return 1
     metrics, meta = compute_metrics(cycles, cfg)
     valid_n = sum(1 for m in metrics if m['capacity_mah'] is not None)
@@ -837,6 +917,8 @@ def main():
                                    'unmapped_columns': unmapped, 'steps': step_log})):
             with open(os.path.join(a.out_dir, name), 'w', encoding='utf-8') as fh:
                 json.dump(obj, fh, ensure_ascii=False, indent=1, sort_keys=True)
+        _early_blocked(a.out_dir, reason, '无有效容量数据可作图，不补造',
+                       [('csv', a.csv_path), ('config', a.config_path)])
         return 1
     svg, W, H, axis_range = build_svg(metrics, cfg, meta)
     with open(os.path.join(a.out_dir, 'figure.svg'), 'w', encoding='utf-8') as fh:
@@ -868,7 +950,9 @@ def main():
     artifacts = {'figure.svg': 'svg', 'figure.png': 'png',
                  'metrics.json': 'metrics', 'step_log.json': 'steps', 'gaps.json': 'gaps'}
     emit_report = emit_contract_outputs(a.out_dir, cfg, metrics, meta, gaps,
-                                        unit_resolution, valid_n, png_note, artifacts)
+                                        unit_resolution, valid_n, png_note, artifacts,
+                                        inputs=[('csv', a.csv_path),
+                                                ('config', a.config_path)])
     print('plot_cycles: cycles=%d valid=%d gaps=%d svg=%dx%d png=%s' % (
         len(metrics), valid_n, len(gaps), W, H,
         'ok' if isinstance(png_note, dict) and png_note.get('width') else 'n/a'))

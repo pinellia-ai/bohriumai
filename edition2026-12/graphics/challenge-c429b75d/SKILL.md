@@ -11,9 +11,13 @@ Skill 包可能被解压到任意目录，**当前工作目录不一定是包目
 本题题面**没有规定** `/input`、`/app` 之类的固定路径，一切以命令行传入的实际路径为准。
 
 ```bash
-# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录。不确定时按序查找：
-#    当前目录 → ./skill → ./skills/* → 上级目录
-ls "digitize.py" "scripts/digitize.py" 2>/dev/null
+# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+ls "$SKILL_DIR/digitize.py" "$SKILL_DIR/scripts/digitize.py" 2>/dev/null
 
 # 2) 列出输入材料，确认**真实文件名**（不要假设文件名）
 ls -la <输入目录>
@@ -95,7 +99,7 @@ python3 -c "import sys; print(sys.version)"      # 只需 Python 3.8+
 |---|---|---|
 | `data.csv` | 恢复的曲线数据表 | **表头固定 `series,x,y`**，一点一行 |
 | `figure.svg` | 可编辑重绘矢量图 | 文字为 `<text>`；折线 `<polyline>`、竖棒 `<rect>`；**禁位图嵌入** |
-| `result.json` | 符合平台统一约定的结果 | `status` / `points_by_series` / `frame_source` / `y_axis_type` |
+| `result.json` | 符合平台统一约定的结果 | `status` / `points_by_series` / `frame_source` / `y_axis_type` + **统一约定四件**：`sources`（输入文件+sha256+产物清单）/ `uncertainty`（issues 真实导出）/ `changes`（指向 changes.md+sha256）/ `case_id`（存在时原样） |
 
 附带产出（增强可核验性，非题面必需但一并落盘）：
 `metrics.json`（标定与几何）、`changes.md`（口径与降级说明）、`issues.json`（问题清单）。
@@ -172,6 +176,18 @@ fraction : y = f                                            # 坐标框高度比
 ### Step 8 自查与落盘
 先写最小可用 `data.csv` + `figure.svg` + `result.json`，再补 metrics/changes/issues。
 预算内中断也有可评分产物。
+
+**落盘后必跑独立审计**（把可核验记录写进 result.json）：
+
+```bash
+python3 "$SKILL_DIR/scripts/audit_digitize.py" <输出目录> --meta <meta.json>
+```
+
+审计器落盘 `audit_report.json` 并把 `verification`（passed/total/failed/all_pass）
+写进 result.json。**verification.all_pass=true 才可声称全部判据通过**；
+有 FAIL 项如实保留 partial，不删判据不放宽容差。
+无 --meta 时审计器自动回退读 metrics.json 的 calibration（轴范围未知会把
+A3 相对误差放大 100 倍误判，已修）。
 
 ## 4. 独立审计（audit_digitize.py）
 

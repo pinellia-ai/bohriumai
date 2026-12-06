@@ -70,6 +70,8 @@ python3 <包目录>/audit_figure.py <输出目录>
 - **7 种契约 SHA256 一致**。
 - **跨哈希种子 8 个文件字节一致**。
 - 入口可达性：包根入口与 `scripts/` 实体两种调用方式均可用。
+- **result.json 平台统一约定完整（v3）**：成功与全部 blocked 路径均含 `sources`（输入目录/figure.json 的 role/path/sha256/exists + 产物清单含 sha256）、`uncertainty`（issues 真实导出）、`changes`（changes.md + sha256）、`case_id`（存在时原样）；早期输入不可用也写诚实 result.json，绝不空手退出。
+- **审计结论写回 result.verification（v3）**：audit_figure 落盘 audit_report.json（passed/total/failed/fails/checks）并写回 result.verification，`all_pass=true` 才声称十组判据全过；有 FAIL 保留 partial 不放宽。
 
 **仍会失败或有限制的情况（如实列出）**：
 - 元数据缺失物理像素尺寸且无法推断时阻断，不产出带猜测比例尺的图。

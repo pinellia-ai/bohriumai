@@ -147,6 +147,57 @@ def curve_paths(tree):
 
 # ---------------------------------------------------------------- case.json 发现
 
+
+
+def _sha256_file(path):
+    import hashlib
+    try:
+        with open(path, 'rb') as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def unify_result(result, out_dir, inputs, issues=None, gaps=None,
+                 changes_file='changes.md'):
+    """补齐平台统一约定字段：sources / uncertainty / changes（只增不删）。
+
+    inputs: [(role, path), ...] 真实输入文件；
+    issues/gaps: 脚本已登记的降级/缺口列表（真实导出，不臆造）。
+    """
+    srcs = []
+    for role, p in inputs:
+        if not p:
+            continue
+        srcs.append({'role': role, 'path': str(p),
+                     'sha256': _sha256_file(p) if os.path.isfile(p) else None,
+                     'exists': os.path.isfile(p)})
+    arts = []
+    if os.path.isdir(out_dir):
+        for n in sorted(os.listdir(out_dir)):
+            fp = os.path.join(out_dir, n)
+            if os.path.isfile(fp):
+                arts.append({'path': n, 'bytes': os.path.getsize(fp),
+                             'sha256': _sha256_file(fp)})
+    result['sources'] = {'inputs': srcs, 'artifacts': arts}
+    unc = []
+    for it in (issues or []):
+        if isinstance(it, dict):
+            unc.append({'code': it.get('code') or it.get('problem'),
+                        'severity': it.get('severity', 'warning'),
+                        'detail': str(it.get('detail', it.get('disposition',
+                                                              it.get('name', ''))))[:200]})
+    for g in (gaps or []):
+        if isinstance(g, dict):
+            unc.append({'code': g.get('problem') or g.get('code'),
+                        'severity': g.get('severity', 'warning'),
+                        'detail': str(g.get('disposition', g.get('detail', '')))[:200]})
+    result['uncertainty'] = unc
+    cp = os.path.join(out_dir, changes_file)
+    result['changes'] = {'file': changes_file if os.path.isfile(cp) else None,
+                         'sha256': _sha256_file(cp) if os.path.isfile(cp) else None}
+    return result
+
 def load_case_json(*hint_paths):
     """定位并读取 case.json（权威 output_contract / case_id 来源）。
 
@@ -247,7 +298,7 @@ def write_changes_md_xrd(path, issues_doc, repairs, unresolved, consistency, exp
 
 
 def emit_contract_outputs_xrd(out_dir, case_info, issues_doc, repairs, unresolved,
-                              consistency, exported_via):
+                              consistency, exported_via, inputs=()):
     """按 case.json output_contract 落地全部必填产物；无契约时产通用全集合。
 
     只做「已真实产出内容 → 契约要求文件名」的映射复制，绝不造空壳；
@@ -302,10 +353,31 @@ def emit_contract_outputs_xrd(out_dir, case_info, issues_doc, repairs, unresolve
                                     for u in sorted(unresolved, key=lambda z: z['id'])[:10]]}
     if case_info.get('case_id') is not None:
         result['case_id'] = case_info['case_id']
+    unify_result(result, out_dir, inputs, gaps=unresolved)
+    result['verification'] = {
+        'consistency_report': 'consistency_report.json',
+        'x8_coverage': consistency.get('coverage'),
+        'x8_checked': consistency.get('checked'),
+        'protected_paths_unchanged': not issues_doc['protected_curves']['tampered'],
+        'all_pass': (consistency.get('checked')
+                     and (consistency.get('coverage') or 0) >= 0.90
+                     and not issues_doc['protected_curves']['tampered'])}
     with open(os.path.join(out_dir, 'result.json'), 'w', encoding='utf-8') as fh:
         json.dump(result, fh, ensure_ascii=False, indent=1, sort_keys=True)
     return {'contract_source': source, 'required': required,
             'satisfied': satisfied, 'missing': missing}
+
+
+
+def _early_blocked(out_dir, reason, detail, inputs):
+    """早期输入不可用：仍写诚实 result.json（统一约定），不空手退出。"""
+    os.makedirs(out_dir, exist_ok=True)
+    res = {'status': 'blocked', 'status_hint': reason, 'detail': str(detail)[:300]}
+    unify_result(res, out_dir, inputs,
+                 issues=[{'code': reason, 'severity': 'error',
+                          'detail': str(detail)[:200]}])
+    with open(os.path.join(out_dir, 'result.json'), 'w', encoding='utf-8') as fh:
+        json.dump(res, fh, ensure_ascii=False, indent=1, sort_keys=True)
 
 
 def main():
@@ -322,20 +394,24 @@ def main():
     for p in (svg_p, data_p):
         if not os.path.isfile(p):
             print('INPUT_UNUSABLE missing: %s' % p)
+            _early_blocked(out, 'input_missing', p, [('package_dir', pkg)])
             return 2
     try:
         data = strict_load(data_p)
     except (json.JSONDecodeError, ValueError, UnicodeDecodeError, OSError) as e:
         print('INPUT_UNUSABLE data.json: %s' % str(e)[:200])
+        _early_blocked(out, 'data_unusable', str(e)[:200], [('package_dir', pkg)])
         return 2
     ok, derr, norm = validate_data(data)
     if not ok:
         print('INPUT_UNUSABLE data.json schema: %s' % derr)
+        _early_blocked(out, 'data_schema_invalid', derr, [('package_dir', pkg)])
         return 2
     try:
         tree = ET.parse(svg_p)
     except (ET.ParseError, OSError) as e:
         print('INPUT_UNUSABLE figure.svg: %s' % str(e)[:200])
+        _early_blocked(out, 'svg_unusable', str(e)[:200], [('package_dir', pkg)])
         return 2
     root = tree.getroot()
 
@@ -369,6 +445,8 @@ def main():
     texts = text_elements(tree)
     if not texts:
         print('EMPTY_INPUT: figure.svg 无文本元素，无标注可核验')
+        _early_blocked(out, 'empty_input', 'figure.svg 无文本元素',
+                       [('package_dir', pkg)])
         return 1
 
     # 数据路径保护基线（修复前哈希）
@@ -811,7 +889,10 @@ def main():
     # ---- 契约自适应产物落地（v2：防「必填产物名不符契约」零分）
     case_info = load_case_json(data_p, svg_p, pkg)
     emit = emit_contract_outputs_xrd(out, case_info, issues_doc, repairs, unresolved,
-                                     consistency, exported_via)
+                                     consistency, exported_via,
+                                     inputs=[('package_dir', pkg),
+                                             ('data_json', data_p),
+                                             ('figure_svg', svg_p)])
 
     blocking = [i for i in issues if i['severity'] == 'blocking' and i['status'] != 'fixed']
     print('fix_figure: issues=%d fixed=%d unresolved=%d protected=%d tampered=%d '
