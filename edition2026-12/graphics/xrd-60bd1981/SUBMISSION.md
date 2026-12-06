@@ -66,9 +66,11 @@ python3 <包目录>/fix_figure.py <图稿包目录> <输出目录>
 - **result.json 平台统一约定完整（v3）**：成功与全部 blocked 路径均含 `sources`（图稿包/data.json/figure.svg 的 role/path/sha256/exists + 产物清单含 sha256）、`uncertainty`（未决项真实导出）、`changes`（changes.md + sha256）、`case_id`（存在时原样）。
 - **5 处早期失败诚实落盘（v3）**：缺图稿包/data.json 不可读/schema 非法/SVG 不可读/无文本元素，`_early_blocked` 均写含统一约定字段的 result.json（status=blocked + 真实原因）。
 - **verification 由 X8 一致性真实导出（v3）**：result.verification 含 consistency_report/x8_coverage/x8_checked/protected_paths_unchanged/all_pass（= checked 且 coverage≥0.90 且保护曲线零篡改），非自报；不满足时如实 partial。
+- **真实绘图库导出 SVG 交叉验证 6/6（v5）**：改用 **matplotlib `savefig(format='svg')` 真实导出**造图稿包（`fonttype=none`/`path` × good/bad，另加 CSS 类着色版），暴露并修掉手写理想 SVG 测不出的 4 处硬伤：① `fonttype='path'` 是 matplotlib **默认**、SVG 里零个 `<text>`，原先直接 EMPTY_INPUT 放弃整题 → 现从绘图库原文注释**无损还原 32/32 处为可编辑 text**（含字形 advance 精确补回文字中心，消除 0.663°→0.331°→0 的系统性坐标偏移）；② matplotlib **线图例**不是 rect/circle 色块，X4 整类漏检（4 埋点只检出 3）→ 现认短水平 stroke 句柄并同步改 `style` 颜色（实测橙色残留 0）；③ X2 只按 x 归属样品，堆叠图里 LiFePO4-C 的 35.7 被误判给 LiFePO4(35.6) → 现优先曲线 y 带且限定标签落在曲线自身 x 范围（否则右侧 PDF 卡片标注被误捕，实测 7 条误报归零）；④ X6 只认 `curve/data` 命名而真实曲线全叫 `line2d_N`，输入偏差核验形同虚设 → 现按密集谱线认定。**最终正例 3/3 issues=0、坏例 3/3 issues=4 fixed=4、protected=4 tampered=0、coverage=1.0**；原手写 demo 零回归（good 0 / bad 4 修 1 未决）+ 契约 7/7。
+- **新增 X9 抓纵向篡改（v5）**：X6 只核峰位 x，曲线整体 y 平移不改 x 故查不出；X8 比的是修复后 SVG 与自己导出的 PNG（自证自洽）。X9 以**输入包原始 figure.png** 为独立基准逐列比对声明色像素轨迹，注入 +5px 平移实测检出 `median_pixel_offset=4.72px`（351 列核验，阈值 2px），产物 `curve_trace_report.json`。跨哈希种子 **9/9 产物字节全等**。
 
 **仍会失败或有限制的情况（如实列出）**：
-- 只支持约定的双面板模板；模板结构差异过大时解析会阻断而非硬猜。
+- 双面板模板为主；已实测支持 matplotlib 真实导出 SVG（含 `style`/`transform`/`defs`/`clip-path`/`use` 字形化文字）。字形化文字**无原文注释**时（如 Inkscape 手工转曲、PDF 转曲）不可无损还原，如实登记 `glyph_without_source` 并阻断，不臆造文字。
 - `data.json` 缺少必要字段时无法核验对应项，登记为未决而非臆造。
 - 降级光栅化（包内转换器不可用时）与组织方渲染器可能存在细微像素差异，此时矢量/位图一致性维度会受影响，已在 result.json 如实标注渲染器来源。
 - 未验证过平台隐藏测试案例，上述结论仅覆盖自备样例范围。

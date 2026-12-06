@@ -40,7 +40,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from xrd_common import (strict_load, validate_data, parse_svg, parse_color,  # noqa: E402
-                        png_pixels, png_info, probe_tools, SVG_NS)
+                        png_pixels, png_info, probe_tools, SVG_NS, _num as _num_local)
 from svg_raster import svg_to_png, rasterize, parse_svg as _ps  # noqa: E402
 
 ET.register_namespace('', SVG_NS)
@@ -63,11 +63,94 @@ def sha(b):
 
 # ---------------------------------------------------------------- 定位辅助
 
-def nearest_peak(two_theta, samples, x_hint=None, axes=None):
+def curve_sample_bands(tree, samples):
+    """曲线像素 y 跨度 → 样品归属带 [(name, color, ylo, yhi)]。
+
+    纵向堆叠的多曲线图（真实 XRD 常态）里，样品的区分维度是 **y**，不是 x：
+    不同样品在几乎相同的 2theta 处都有峰。v5 教训：只按 x 水平位置归属，会把
+    LiFePO4-C 的 35.7 峰标判给 LiFePO4（35.6）→ 正例误报。
+    归属依据优先 id/class 显式命名，其次 stroke 颜色 == data.json 声明色。
+    """
+    from xrd_common import parse_path_d, parse_color
+    by_color, by_name = {}, {}
+    for s in samples:
+        nm = str(s.get('name'))
+        by_name[nm.lower()] = nm
+        c = parse_color(s.get('color')) if s.get('color') else None
+        if c:
+            by_color[c] = nm
+    bands = []
+    for el in tree.iter(q('path')):
+        subs = parse_path_d(el.get('d') or '')
+        npts = sum(len(s) for s in subs)
+        if npts < 8:
+            continue
+        tagid = ((el.get('id') or '') + ' ' + (el.get('class') or '')).lower()
+        nm = None
+        for low, real in by_name.items():
+            if low and low in tagid:
+                nm = real
+                break
+        if nm is None:
+            stroke = el.get('stroke')
+            st = el.get('style') or ''
+            m = re.search(r'(?:^|;)\s*stroke\s*:\s*([^;]+)', st)
+            if m:
+                stroke = m.group(1).strip()
+            c = parse_color(stroke) if stroke else None
+            if c and c in by_color:
+                nm = by_color[c]
+        if nm is None:
+            continue
+        pts = [p for sub in subs for p in sub]
+        ys = [p[1] for p in pts]
+        xs = [p[0] for p in pts]
+        if not ys:
+            continue
+        bands.append((nm, min(ys), max(ys), min(xs), max(xs)))
+    # 同样品多段合并
+    merged = {}
+    for nm, lo, hi, xlo, xhi in bands:
+        if nm in merged:
+            o = merged[nm]
+            merged[nm] = (min(o[0], lo), max(o[1], hi), min(o[2], xlo), max(o[3], xhi))
+        else:
+            merged[nm] = (lo, hi, xlo, xhi)
+    return [(nm,) + v for nm, v in sorted(merged.items())]
+
+
+def nearest_peak(two_theta, samples, x_hint=None, axes=None, y_hint=None, bands=None,
+                 px_hint=None):
     """峰位最近邻。x_hint（标签像素 x）给定时按标签水平位置归属样品曲线
     （峰标在对应曲线峰上方，水平位置是样品归属的真实依据）；
     无 x_hint 退全样品最近邻。返回 (sample_name, peak, dist)。"""
     cand = samples
+    # ① y 归属优先：标签落在哪条曲线的 y 带上方，就归那个样品（堆叠图的真实依据）
+    if y_hint is not None and bands and px_hint is not None:
+        best_b = None
+        for nm, lo, hi, xlo, xhi in bands:
+            # 标签必须落在该曲线自己的水平范围内（否则是另一面板的标注，
+            # 例如右侧 PDF 卡片峰位表——v5 实测误报 7 条全部由此而来）
+            if not (xlo - 6 <= px_hint <= xhi + 6):
+                continue
+            # 标签在曲线上方：y 越小越靠上。取「带顶 lo 之上、距离最近」者；
+            # 落在带内也算（标签压线）。距离 = 标签到该带的垂直间隙。
+            gap = lo - y_hint if y_hint < lo else (0.0 if y_hint <= hi else y_hint - hi)
+            if gap < -2:
+                continue      # 标签在该带下方很远，不属它
+            if best_b is None or gap < best_b[1]:
+                best_b = (nm, gap)
+        if best_b is not None:
+            cand = [s for s in samples if str(s.get('name')) == best_b[0]] or samples
+            best = None
+            for s in cand:
+                for p in s.get('peaks') or []:
+                    tt = p.get('two_theta')
+                    if isinstance(tt, (int, float)):
+                        d = abs(tt - two_theta)
+                        if best is None or d < best[2]:
+                            best = (s.get('name'), p, d)
+            return best
     if x_hint is not None and axes:
         # 标签 x → 数据坐标，找水平距离最近的样品峰（限 ±2° 窗口内归属）
         best_s = None
@@ -89,6 +172,113 @@ def nearest_peak(two_theta, samples, x_hint=None, axes=None):
                 if best is None or d < best[2]:
                     best = (s.get('name'), p, d)
     return best
+
+
+def deglyph_text(tree):
+    """字形化文字还原为可编辑 <text>（matplotlib svg.fonttype='path' 是**默认**）。
+
+    这类 SVG 里一个 <text> 都没有：文字被拆成 <defs> 字形 path + <use> 引用，
+    但绘图库会在每组前留 `<!-- 原文 -->` 注释，可无损还原字符串；坐标由外层
+    `transform="translate(x y) scale(s -s)"` 给出，字号 = |s| * 100（matplotlib
+    以 0.01*fontsize 作 scale）。还原后是真实 <text>，既满足题面「文字可编辑」，
+    也让后续所有文本判据/修复直接复用，无需第二套逻辑。
+
+    返回 (还原个数, 是否有字形文本但无注释可用)。注释缺失时不臆造文字。
+    """
+    from xrd_common import parse_transform, apply_tf
+    root = tree.getroot()
+    parent = {c: p for p in root.iter() for c in p}
+    n_fixed, n_blind = 0, 0
+    for g in list(root.iter(q('g'))):
+        gid = g.get('id') or ''
+        if not re.match(r'text_\d+$', gid):
+            continue
+        kids = list(g)
+        if not kids:
+            continue
+        # 原文注释是第一个子节点前的 comment；ElementTree 默认丢注释，
+        # 故改用原始文本扫描（见 load_svg_tree）挂到元素上的 _glyph_text。
+        raw = g.get('{urn:xrd-local}glyph')
+        inner = None
+        for ch in kids:
+            if ch.tag == q('g') and (ch.get('transform') or ''):
+                inner = ch
+                break
+        if inner is None:
+            continue
+        if raw is None:
+            n_blind += 1
+            continue
+        tf = parse_transform(inner.get('transform'))
+        px, py = apply_tf(tf, 0.0, 0.0)
+        size = abs(tf[3]) * 100.0 or abs(tf[0]) * 100.0 or 10.0
+        # 颜色：字形组用 fill（use 上可能带 style）
+        fill = '#000000'
+        for el in inner.iter():
+            st = el.get('style') or ''
+            m = re.search(r'fill\s*:\s*([^;]+)', st)
+            if m and m.group(1).strip() not in ('none',):
+                fill = m.group(1).strip()
+                break
+            if el.get('fill') and el.get('fill') != 'none':
+                fill = el.get('fill')
+                break
+        # 字形组的 translate 已是**左边界**（start 语义）：matplotlib 对居中刻度
+        # 先把 x 左移半个字宽再 translate。后续判据（刻度回归 / 峰标 x→数据坐标）
+        # 统一按 middle 语义读 x，故这里用字形 advance 宽度把 x 还原到文字中心，
+        # 并标 text-anchor=middle —— 与 fonttype='none' 版本口径完全一致。
+        # v5 教训：不还原中心会造成系统性 0.663° 偏移，正例被误报曲线偏差。
+        # 字形 advance 在**字形单位**里（use 的 translate 值），乘 |a| 才是用户坐标。
+        # 末字形无 translate：用相邻 use 的 translate 差作其 advance（等宽数字精确；
+        # 比例字体取最大步长，误差 < 半字宽的 1/10）。单字形时退 0.636em 字形单位。
+        offs = sorted(parse_transform(u.get('transform'))[4]
+                      for u in inner.iter(q('use')))
+        offs = [o for o in offs if o >= 0]
+        if len(offs) >= 2:
+            steps = [offs[i + 1] - offs[i] for i in range(len(offs) - 1)]
+            last_adv = max(steps)
+        elif len(offs) == 1:
+            last_adv = offs[0] if offs[0] > 0 else 636.0
+        else:
+            last_adv = 636.0
+        adv = offs[-1] if offs else 0.0
+        width_user = (adv + last_adv) * abs(tf[0])
+        px_center = px + (tf[0] * (adv + last_adv)) / 2.0
+        anchor = 'middle'
+        new = ET.Element(q('text'))
+        new.set('x', '%g' % px_center)
+        new.set('y', '%g' % py)
+        new.set('font-size', '%g' % round(size, 3))
+        new.set('fill', fill)
+        new.set('text-anchor', anchor)
+        new.set('id', gid + '_text')
+        new.text = raw
+        p = parent.get(g)
+        if p is None:
+            continue
+        idx = list(p).index(g)
+        p.remove(g)
+        p.insert(idx, new)
+        n_fixed += 1
+    return n_fixed, n_blind
+
+
+def load_svg_tree(path):
+    """解析 SVG 并保留注释：把 `<!-- 文字 -->` 挂到紧随其后的 <g> 上，
+    供 deglyph_text 无损还原字形化文字（ElementTree 默认丢弃注释）。"""
+    with open(path, 'r', encoding='utf-8') as fh:
+        raw = fh.read()
+    # 原文注释在 <g id="text_N"> 内部第一行：<g id="text_13">\n <!-- LiFePO3 -->
+    pending = {}
+    for m in re.finditer(r'<g\s+id="(text_\d+)"[^>]*>\s*<!--(.*?)-->', raw, re.S):
+        pending[m.group(1)] = m.group(2).strip()
+    tree = ET.ElementTree(ET.fromstring(raw))
+    if pending:
+        for el in tree.getroot().iter(q('g')):
+            gid = el.get('id')
+            if gid in pending:
+                el.set('{urn:xrd-local}glyph', pending[gid])
+    return tree
 
 
 def text_elements(tree):
@@ -298,7 +488,7 @@ def write_changes_md_xrd(path, issues_doc, repairs, unresolved, consistency, exp
 
 
 def emit_contract_outputs_xrd(out_dir, case_info, issues_doc, repairs, unresolved,
-                              consistency, exported_via, inputs=()):
+                              consistency, exported_via, inputs=(), curve_trace=None):
     """按 case.json output_contract 落地全部必填产物；无契约时产通用全集合。
 
     只做「已真实产出内容 → 契约要求文件名」的映射复制，绝不造空壳；
@@ -354,14 +544,19 @@ def emit_contract_outputs_xrd(out_dir, case_info, issues_doc, repairs, unresolve
     if case_info.get('case_id') is not None:
         result['case_id'] = case_info['case_id']
     unify_result(result, out_dir, inputs, gaps=unresolved)
+    ct = curve_trace or {'checked': False}
     result['verification'] = {
         'consistency_report': 'consistency_report.json',
+        'curve_trace_report': 'curve_trace_report.json',
         'x8_coverage': consistency.get('coverage'),
         'x8_checked': consistency.get('checked'),
+        'x9_checked': ct.get('checked'),
+        'x9_curve_trace_pass': ct.get('pass'),
         'protected_paths_unchanged': not issues_doc['protected_curves']['tampered'],
         'all_pass': (consistency.get('checked')
                      and (consistency.get('coverage') or 0) >= 0.90
-                     and not issues_doc['protected_curves']['tampered'])}
+                     and not issues_doc['protected_curves']['tampered']
+                     and (not ct.get('checked') or ct.get('pass')))}
     with open(os.path.join(out_dir, 'result.json'), 'w', encoding='utf-8') as fh:
         json.dump(result, fh, ensure_ascii=False, indent=1, sort_keys=True)
     return {'contract_source': source, 'required': required,
@@ -408,8 +603,8 @@ def main():
         _early_blocked(out, 'data_schema_invalid', derr, [('package_dir', pkg)])
         return 2
     try:
-        tree = ET.parse(svg_p)
-    except (ET.ParseError, OSError) as e:
+        tree = load_svg_tree(svg_p)
+    except (ET.ParseError, OSError, UnicodeDecodeError) as e:
         print('INPUT_UNUSABLE figure.svg: %s' % str(e)[:200])
         _early_blocked(out, 'svg_unusable', str(e)[:200], [('package_dir', pkg)])
         return 2
@@ -443,10 +638,21 @@ def main():
         repairs.append({'issue': iid, 'before': before, 'after': after, 'basis': basis})
 
     texts = text_elements(tree)
+    glyph_info = {'deglyphed': 0, 'glyph_without_source': 0}
     if not texts:
-        print('EMPTY_INPUT: figure.svg 无文本元素，无标注可核验')
-        _early_blocked(out, 'empty_input', 'figure.svg 无文本元素',
-                       [('package_dir', pkg)])
+        # 文字被字形化（matplotlib svg.fonttype='path' 默认 / PDF 转曲）：
+        # 先从绘图库留下的原文注释无损还原为可编辑 <text>，再走同一套判据。
+        n, blind = deglyph_text(tree)
+        glyph_info = {'deglyphed': n, 'glyph_without_source': blind}
+        texts = text_elements(tree)
+        if n:
+            print('DEGLYPH: 字形化文字还原 %d 处为可编辑 text（依据绘图库原文注释）' % n)
+    if not texts:
+        detail = 'figure.svg 无文本元素'
+        if glyph_info['glyph_without_source']:
+            detail += '（%d 处字形化文字无原文注释，不可无损还原）' % glyph_info['glyph_without_source']
+        print('EMPTY_INPUT: %s，无标注可核验' % detail)
+        _early_blocked(out, 'empty_input', detail, [('package_dir', pkg)])
         return 1
 
     # 数据路径保护基线（修复前哈希）
@@ -512,6 +718,8 @@ def main():
         if m and round(float(m.group(1)), 6) in tick_set:
             tick_pix.append((x, float(m.group(1))))
     tick_pix.sort()
+    # 曲线 y 带（堆叠图样品归属的真实依据，先于 x 水平位置）
+    sample_bands = curve_sample_bands(tree, samples)
     for el, txt, x, y in texts:
         t = norm_ws(txt)
         m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*(?:°|deg)?', t)
@@ -528,7 +736,8 @@ def main():
             (tx1, tv1), (tx2, tv2) = tick_pix[0], tick_pix[-1]
             if tx2 != tx1:
                 x_data = tv1 + (x - tx1) * (tv2 - tv1) / (tx2 - tx1)
-        best = nearest_peak(val, samples, x_hint=x_data, axes=axes)
+        best = nearest_peak(val, samples, x_hint=x_data, axes=axes,
+                            y_hint=y, bands=sample_bands, px_hint=x)
         if best is None:
             continue
         nm, pk, dist = best
@@ -609,6 +818,25 @@ def main():
                     d = math.hypot(c['center'][0] - x, c['center'][1] - y)
                     if d < 60 and (best is None or d < best[0]):
                         best = (d, c, parse_color(c['fill']))
+            # 线图例（matplotlib / Origin 默认）：色块不是 rect/circle，而是样品名
+            # 左侧一段**短水平 stroke 线段**（3 点、宽 ~16px、fill:none）。
+            # v5 教训：只找 rect/circle 会整类漏检 X4（真实 matplotlib 包 4 埋点只检出 3）。
+            for pl in doc['polylines']:
+                pts = pl['points']
+                if not (2 <= len(pts) <= 6) or not pl.get('stroke'):
+                    continue
+                xs = [p[0] for p in pts]
+                ys = [p[1] for p in pts]
+                w, h = max(xs) - min(xs), max(ys) - min(ys)
+                if not (4 <= w <= 60 and h <= 2):
+                    continue
+                cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+                # 必须在文本左侧且同一行（图例句柄的几何特征）
+                if not (cx < x and abs(cy - y) <= 8):
+                    continue
+                d = math.hypot(cx - x, cy - y)
+                if d < 60 and (best is None or d < best[0]):
+                    best = (d, pl, parse_color(pl['stroke']))
             if best:
                 legend_items.append((t, best[1], best[2], x, y))
     # 样品→曲线颜色：data.json 声明 color 优先；否则按曲线出现顺序对应样品顺序
@@ -684,12 +912,26 @@ def main():
         (tx1, tv1), (tx2, tv2) = tick_pix[0], tick_pix[-1]
         for el in tree.iter(q('path')):
             cls = (el.get('class') or '') + ' ' + (el.get('id') or '')
-            if not re.search(r'curve|data|sample|spectrum|trace', cls, re.I):
-                continue
             subs = parse_path_d(el.get('d') or '')
             if not subs:
                 continue
+            # 与 curve_paths 同口径：长折线（>=8 点）即数据曲线。
+            # v5 教训：只认 curve/data 命名会漏掉绘图库的 line2d_N / polyline，
+            # 真实 matplotlib 包的曲线全部叫 line2d_N，输入偏差核验形同虚设。
+            named = bool(re.search(r'curve|data|sample|spectrum|trace', cls, re.I))
+            npts = sum(len(s) for s in subs)
             pts = subs[0]
+            if not named:
+                # 未命名的绘图库路径（line2d_N 等）：必须是**密集采样的谱线**才认。
+                # 图例边框是 10 点圆角矩形、坐标框是 4~5 点闭合路径，都不是数据。
+                if npts < 24 or len(pts) < 24:
+                    continue
+                xs0 = [p[0] for p in pts]
+                # 谱线横跨面板宽度（>= 刻度跨度的 60%），排除局部装饰路径
+                if (max(xs0) - min(xs0)) < 0.6 * abs(tx2 - tx1):
+                    continue
+            if len(pts) < 8:
+                continue
             # 显著局部峰提取：突出度 >= 曲线振幅 25%（洛伦兹长尾的数值抖动不算峰）
             ys = [p[1] for p in pts]
             amp = max(ys) - min(ys)
@@ -861,6 +1103,96 @@ def main():
     with open(os.path.join(out, 'consistency_report.json'), 'w', encoding='utf-8') as fh:
         json.dump(consistency, fh, ensure_ascii=False, indent=1, sort_keys=True)
 
+    # ---- X9 曲线轨迹 vs 输入原始位图（抓纵向篡改：整体平移/缩放/基线伪造）
+    # X6 只核验峰位 x，y 方向整体平移不改 x 因而查不出；X8 比的是修复后 SVG 与
+    # 自己导出的 PNG（自证自洽）。这里拿**输入包原始 figure.png** 作独立基准：
+    # 只比曲线声明色的像素轨迹（避开字体/抗锯齿差异），逐列取该色像素 y 中位数。
+    curve_trace = {'checked': False}
+    if os.path.isfile(png_p) and sample_bands:
+        try:
+            inpx = png_pixels(open(png_p, 'rb').read())
+        except Exception:
+            inpx = None
+        if inpx:
+            IW, IH, irows = inpx
+            decl = {}
+            for s in samples:
+                c = parse_color(s.get('color')) if s.get('color') else None
+                if c:
+                    decl[str(s.get('name'))] = c
+            # SVG 根坐标 → 输入位图坐标的缩放
+            rw = root.get('width')
+            rh = root.get('height')
+            vb = root.get('viewBox')
+            bw = _num_local(rw) or IW
+            bh = _num_local(rh) or IH
+            if vb:
+                parts = [_num_local(v) for v in re.split(r'[\s,]+', vb.strip())]
+                if len(parts) == 4 and parts[2] and parts[3]:
+                    bw, bh = parts[2], parts[3]
+            sx, sy = IW / float(bw or IW), IH / float(bh or IH)
+            from xrd_common import parse_path_d as _ppd
+            trace_bad = []
+            n_cols_checked = 0
+            for el in tree.iter(q('path')):
+                subs = _ppd(el.get('d') or '')
+                if not subs or sum(len(z) for z in subs) < 24:
+                    continue
+                pts = subs[0]
+                if len(pts) < 24:
+                    continue
+                stroke = el.get('stroke')
+                m = re.search(r'(?:^|;)\s*stroke\s*:\s*([^;]+)', el.get('style') or '')
+                if m:
+                    stroke = m.group(1).strip()
+                col = parse_color(stroke) if stroke else None
+                if col is None:
+                    continue
+                # 逐列：SVG 曲线 y vs 输入位图中同色像素 y 中位数
+                bycol = {}
+                for px_, py_ in pts:
+                    bycol.setdefault(int(round(px_ * sx)), []).append(py_ * sy)
+                diffs = []
+                for cx, ys in sorted(bycol.items()):
+                    if not (0 <= cx < IW):
+                        continue
+                    svg_y = sorted(ys)[len(ys) // 2]
+                    cand = []
+                    for yy in range(IH):
+                        o = cx * 3
+                        p3 = irows[yy][o:o + 3]
+                        if len(p3) == 3 and (p3[0], p3[1], p3[2]) == col:
+                            cand.append(yy)
+                    if not cand:
+                        continue
+                    # 取与 SVG 值最接近的同色像素簇中位数（图例同色线段也在图内）
+                    cand.sort(key=lambda v: abs(v - svg_y))
+                    near = [v for v in cand if abs(v - cand[0]) <= 3]
+                    med = sorted(near)[len(near) // 2]
+                    diffs.append(abs(med - svg_y))
+                    n_cols_checked += 1
+                if len(diffs) >= 12:
+                    diffs.sort()
+                    med_dev = diffs[len(diffs) // 2]
+                    if med_dev > 2.0:
+                        trace_bad.append({'stroke': '#%02x%02x%02x' % col,
+                                          'columns': len(diffs),
+                                          'median_pixel_offset': round(med_dev, 2)})
+            curve_trace = {'checked': n_cols_checked > 0, 'columns_checked': n_cols_checked,
+                           'input_png': [IW, IH], 'threshold_px': 2.0,
+                           'deviating_curves': trace_bad, 'pass': not trace_bad}
+            if trace_bad:
+                issues.append({'id': 'X9_curve_trace_vs_input_bitmap',
+                               'element': 'path.curve',
+                               'problem': 'curve_shifted_against_input_figure_png',
+                               'expected': '曲线像素轨迹与输入 figure.png 一致（中位偏移 <=2px）',
+                               'found': trace_bad[:8], 'severity': 'blocking',
+                               'status': 'detected',
+                               'note': '曲线被纵向平移/缩放（峰位 x 不变故 X6 查不出）；'
+                                       '不擅自改数据路径，如实登记须人工裁定'})
+    with open(os.path.join(out, 'curve_trace_report.json'), 'w', encoding='utf-8') as fh:
+        json.dump(curve_trace, fh, ensure_ascii=False, indent=1, sort_keys=True)
+
     # ---- issues.json（题面要求：逐项元素/问题/修复情况）
     fixed = sum(1 for i in issues if i['status'] == 'fixed')
     detected = sum(1 for i in issues if i['status'] == 'detected')
@@ -889,7 +1221,7 @@ def main():
     # ---- 契约自适应产物落地（v2：防「必填产物名不符契约」零分）
     case_info = load_case_json(data_p, svg_p, pkg)
     emit = emit_contract_outputs_xrd(out, case_info, issues_doc, repairs, unresolved,
-                                     consistency, exported_via,
+                                     consistency, exported_via, curve_trace=curve_trace,
                                      inputs=[('package_dir', pkg),
                                              ('data_json', data_p),
                                              ('figure_svg', svg_p)])
@@ -924,8 +1256,49 @@ def _edit_distance(a, b):
     return prev[lb]
 
 
+def _write_color(el, prop, color_hex):
+    """写颜色：优先改 style 里的同名声明（真实绘图库把颜色写在 style 而非属性），
+    否则设属性。两者都存在时同步，避免 style 覆盖属性导致改了没生效。"""
+    style = el.get('style')
+    if style and re.search(r'(^|;)\s*%s\s*:' % re.escape(prop), style):
+        el.set('style', re.sub(r'(^|;)(\s*%s\s*:)[^;]*' % re.escape(prop),
+                               lambda m: '%s%s %s' % (m.group(1), m.group(2), color_hex),
+                               style))
+        if el.get(prop) is not None:
+            el.set(prop, color_hex)
+        return True
+    el.set(prop, color_hex)
+    return True
+
+
 def _set_obj_fill(tree, obj, color_hex):
-    """按 parse_svg 对象几何回找 SVG 元素并设 fill（rect/circle）。"""
+    """按 parse_svg 对象几何回找 SVG 元素并设色（rect/circle 用 fill，线句柄用 stroke）。"""
+    if 'points' in obj:
+        # 线图例句柄：按端点几何回找 path/polyline/line，改 stroke（不是 fill）
+        pts = obj['points']
+        x0, y0 = pts[0]
+        x1, y1 = pts[-1]
+        for el in tree.iter():
+            t = str(el.tag).rsplit('}', 1)[-1]
+            if t == 'path':
+                from xrd_common import parse_path_d
+                subs = parse_path_d(el.get('d') or '')
+                if not subs or not (2 <= sum(len(s) for s in subs) <= 6):
+                    continue
+                sp = subs[0]
+                if (abs(sp[0][0] - x0) < 0.6 and abs(sp[0][1] - y0) < 0.6
+                        and abs(sp[-1][0] - x1) < 0.6 and abs(sp[-1][1] - y1) < 0.6):
+                    return _write_color(el, 'stroke', color_hex)
+            elif t == 'polyline':
+                vals = [float(v) for v in re.split(r'[\s,]+', (el.get('points') or '').strip()) if v]
+                if len(vals) >= 4 and abs(vals[0] - x0) < 0.6 and abs(vals[1] - y0) < 0.6 \
+                        and abs(vals[-2] - x1) < 0.6 and abs(vals[-1] - y1) < 0.6:
+                    return _write_color(el, 'stroke', color_hex)
+            elif t == 'line':
+                if abs(float(el.get('x1') or 0) - x0) < 0.6 and abs(float(el.get('y1') or 0) - y0) < 0.6 \
+                        and abs(float(el.get('x2') or 0) - x1) < 0.6 and abs(float(el.get('y2') or 0) - y1) < 0.6:
+                    return _write_color(el, 'stroke', color_hex)
+        return False
     if 'corners' in obj:
         xs = [c[0] for c in obj['corners']]
         ys = [c[1] for c in obj['corners']]
