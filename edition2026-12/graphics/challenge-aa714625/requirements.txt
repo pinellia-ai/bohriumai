@@ -1,0 +1,8 @@
+# 必需：输入作图脚本本身依赖 matplotlib（返回 Figure）
+matplotlib>=3.5
+
+# 可选增强（脚本探测到才用，失败即降级；全部缺失时仍能纯标准库跑通并如实标注未验证项）
+# PIL：TIFF 写 dpi/压缩/色彩模式标签 + TIFF 像素渲染 + EPS via Ghostscript
+Pillow>=9.0
+# pypdfium2：PDF 真实像素渲染（无需外部可执行文件）
+pypdfium2>=4.0
