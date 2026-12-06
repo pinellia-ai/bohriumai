@@ -13,15 +13,49 @@ description: |
 
 # Battery Cycle Plot — 电池充放电与循环性能作图 Skill
 
+## 运行时第一步：定位包根与输入（**必做，否则后续必然 FileNotFound**）
+
+Skill 包可能被解压到任意目录，**当前工作目录不一定是包目录**；
+本题题面**没有规定** `/input`、`/app` 之类的固定路径，一切以命令行传入的实际路径为准。
+
+```bash
+# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录。不确定时按序查找：
+#    当前目录 → ./skill → ./skills/* → 上级目录
+ls "plot_cycles.py" "scripts/plot_cycles.py" 2>/dev/null
+
+# 2) 列出输入材料，确认**真实文件名**（不要假设文件名）
+ls -la <输入目录>
+```
+
+**包根与 `scripts/` 下都有同名入口**，以下调用等价、产物字节一致：
+
+```bash
+python3 "$SKILL_DIR/plot_cycles.py" <数据.csv> <要求.json> <输出目录>
+python3 "$SKILL_DIR/scripts/plot_cycles.py" <数据.csv> <要求.json> <输出目录>
+cd "$SKILL_DIR" && python3 "plot_cycles.py" <数据.csv> <要求.json> <输出目录>
+```
+
+推荐第一种（绝对路径，与工作目录无关）。输出目录不存在会自动创建。
+**只需 Python 3.8+ 标准库**，不依赖 PIL/numpy/matplotlib。
+
+输入材料：电池测试记录 CSV + 作图配置 JSON
+必产交付物：figure.svg（必需）、result.json；PNG 预览可选
+
+**关于 case.json**：本题输入材料中**通常没有** case.json / output_contract。
+脚本内的 `load_case_json` 只在确实存在时才生效（兼容其他题型）；
+**找不到 case.json 属正常情况，不要报错、不要停摆、更不要因此不产出交付物**，
+直接按上面的必产清单落盘即可。
+
+
 ## 0. 运行时硬性契约（评分相关，优先级最高，逐条执行）
 
-1. **Step 0 必做——读 output_contract（生死线）**：打开 `/input/case.json`，找到 `output_contract`。平台真实结构为
-   `{"<键>": {"type":"path","required":true,"value":"<文件名>"}}` + `output_root:"/app/output"`。
+1. **若存在 case.json 则读 output_contract（本题通常不存在）**：打开 `case.json`（若存在），找到 `output_contract`。平台真实结构为
+   `{"<键>": {"type":"path","required":true,"value":"<文件名>"}}` + `output_root:"<输出目录>"`。
    **必须按 `value` 指定的文件名落盘**——键名各案不同（figure / changes / comparison / labels_check / issues …），
    **产物名与契约不符 = 必填缺失 = 零分**。`plot_cycles.py` 已内置 `load_case_json` 自动发现 + `emit_contract_outputs` 契约映射，
    会把已真实产出的内容写到契约要求的文件名下（内容字节一致，非空壳）；无法满足项如实登记 `contract_missing` 且 status=partial，**绝不造空文件冒充交付**。
    contract 缺失时产**通用全集合**（figure.svg / figure.png / changes.md / issues.json / metrics.json / step_log.json / gaps.json / result.json），宁多勿缺。
-2. **case_id**：从 `/input/case.json` 原样读取，禁止自造；脚本自动写入 result.json。
+2. **case_id**：从 `case.json`（若存在） 原样读取，禁止自造；脚本自动写入 result.json。
 3. **题面硬口径（S02 逐条）**：
    - **工步/阶段识别正确**：充放电与搁置区分、循环边界切分正确；识别依据逐工步留痕（step_log.json）。
    - **单位与比容量换算正确**：活性物质量及单位从配置读；容量列单位归一到 mAh；比容量 = 容量 / 活性物质量(g)；换算链逐循环留痕（basis.chain）。
@@ -31,7 +65,7 @@ description: |
 4. **运行时脚本接口（题面明文）**：`plot_cycles.py <数据.csv> <要求.json> <输出目录>`。题面声明 figure.svg 必要、PNG 可选；
    **但隐藏案例契约可能要求 figure.png**（同赛道 G 系列真实契约即为 `{figure:"figure.png", changes:"changes.md"}`），
    故本 Skill **一律同时产出真实非空白 PNG 与 SVG**，PNG 绝不作为可省略项对待。
-5. **路径**：过程写 `/app/work/`；最终产物写 `/app/output/`（figure.svg / metrics.json / step_log.json / gaps.json / consistency_report.json / result.json）。
+5. **路径**：过程写 `<工作目录>/`；最终产物写 `<输出目录>/`（figure.svg / metrics.json / step_log.json / gaps.json / consistency_report.json / result.json）。
 6. **尽早落盘**：先写最小可用 result.json（status=partial）再增强；中断时已落盘内容诚实合法。
 7. **预算**：64 模型请求 / 900 秒 / 16384 token。解析/换算/计算/作图/对账全部脚本化一次完成（演示单场景 <2 秒）；模型只做口径歧义裁定与 result.json 汇总。
 8. **真实性**：不捏造电化学数据、不捏造未完成的检查；降级光栅化如实标注（5x7 点阵字体），不冒充专业渲染器逐像素全等。
@@ -47,7 +81,7 @@ description: |
 
 ## 2. 输入识别（Step 0 续）
 
-1. `ls /input/`：case.json、task.md、数据 CSV、要求 JSON（配置）。
+1. `ls <输入目录>`：case.json、task.md、数据 CSV、要求 JSON（配置）。
 2. **配置严格读取**：`json.load(parse_constant=拒绝 NaN/Inf)` → 坏 JSON/NaN 退 2。
 3. **CSV 真实解析**：utf-8-sig 去 BOM + `csv.Sniffer` 探测 `, ; \t` 分隔符 + DictReader；空数据行退 1（EMPTY_INPUT，不虚假成功）。
 4. **活性物质量归一**：`active_mass_g` 或 `active_mass_mg`（÷1000）或 `active_mass_unit='mg'`；质量 ≤0 或非数退 2；质量缺失 → 比容量不可算，**降级绝对容量口径并登记 gaps**，图上标 `mass=unavailable (absolute capacity only)`，不臆造质量。
@@ -64,12 +98,12 @@ description: |
 ## 3. 作图流水线 — `scripts/plot_cycles.py`
 
 ```bash
-python3 scripts/plot_cycles.py /input/data.csv /input/requirements.json /app/output/
+python3 scripts/plot_cycles.py <数据.csv> <要求.json> <输出目录>/
 # 产物：figure.svg（必要，真实矢量）/ figure.png（可选预览，降级光栅化）
 #      / metrics.json（逐循环真实指标 + 换算链 + 轴范围 + 单位解析）
 #      / step_log.json（列名映射 + 逐行工步识别依据）/ gaps.json（缺失登记）
 # 退出码：0=作图完成；1=无有效循环/空输入（阻断，落盘诊断产物）；2=输入不可用
-python3 scripts/audit_figure.py /app/output/     # 图文独立对账，产 consistency_report.json
+python3 scripts/audit_figure.py <输出目录>/     # 图文独立对账，产 consistency_report.json
 ```
 
 ### 3.1 工步与循环识别（第 ① 维度）
@@ -125,7 +159,7 @@ python3 scripts/audit_figure.py /app/output/     # 图文独立对账，产 cons
 ## 4. 图文独立对账 — `scripts/audit_figure.py`（第 ④ 维度后半）
 
 ```bash
-python3 scripts/audit_figure.py /app/output/
+python3 scripts/audit_figure.py <输出目录>/
 # consistency_report.json：checks[] / blocking[] / passed / total
 # 退出码 0=全通过；1=有 blocking；2=输入不可用
 ```
@@ -147,7 +181,7 @@ python3 scripts/audit_figure.py /app/output/
 
 ```python
 load_case_json(config_path, csv_path)
-# 搜索 /input/case.json → /app/input/case.json → 输入文件所在目录及上两级 case.json
+# 搜索输入文件所在目录及上两级的 case.json（本题通常不存在，返回 {} 走题面必产清单）
 # 取 output_contract + case_id；读不到返回 {} 走通用全集合，不臆造契约
 
 emit_contract_outputs(...)
@@ -221,7 +255,7 @@ G03 型（含 before_after.png）、G04 型（labels_check.json）、S01 型（s
 10. [ ] 全部图元在画布内？叠加序列纳入 y 轴范围？
 11. [ ] audit_figure A1–A8 全通过（blocking=[]）？反解是独立几何口径而非自报？
 12. [ ] figure.svg 文字可编辑、曲线真实矢量（非位图嵌入）？
-13. [ ] 退出码与 status 诚实对应？跨哈希种子产物字节一致？产物落 /app/output/？
+13. [ ] 退出码与 status 诚实对应？跨哈希种子产物字节一致？产物落 <输出目录>/？
 
 ## 8. 效率约束与本地实测记录
 
@@ -320,4 +354,4 @@ S01 公开 4 个已出分全 0（含他人三份）、S02 3 个全 0、S03–S06
 - **单位无据不臆算**：配置未声明且列名无单位线索时阻断，绝不默认 mAh。
 - `svg_raster.py` 是**降级光栅化器**（5x7 点阵 ASCII 文本，CJK 占位框+计数）；PNG 为可选预览产物，**figure.svg 才是必要交付**；专业渲染须 rsvg-convert/inkscape 等外部工具，本 Skill 不声称与专业渲染器逐像素全等。
 - A3 反解容差为作图 `%.2f` 坐标舍入的必然误差（0.02px 折算），不是放宽数值判据；数值层面的真值对账容差为 1e-6 相对误差。
-- 演示数据为合成电池循环数据，非正式案例材料；正式运行以 `/input/` 实际 CSV 与配置为准。
+- 演示数据为合成电池循环数据，非正式案例材料；正式运行以命令行传入的实际 CSV 与配置为准。

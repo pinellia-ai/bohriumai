@@ -5,6 +5,40 @@ description: 从二维折线图/竖棒图的 PNG/JPG 图片恢复曲线数据并
 
 # 曲线图片的数据恢复与可编辑重绘
 
+## 运行时第一步：定位包根与输入（**必做，否则后续必然 FileNotFound**）
+
+Skill 包可能被解压到任意目录，**当前工作目录不一定是包目录**；
+本题题面**没有规定** `/input`、`/app` 之类的固定路径，一切以命令行传入的实际路径为准。
+
+```bash
+# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录。不确定时按序查找：
+#    当前目录 → ./skill → ./skills/* → 上级目录
+ls "digitize.py" "scripts/digitize.py" 2>/dev/null
+
+# 2) 列出输入材料，确认**真实文件名**（不要假设文件名）
+ls -la <输入目录>
+```
+
+**包根与 `scripts/` 下都有同名入口**，以下调用等价、产物字节一致：
+
+```bash
+python3 "$SKILL_DIR/digitize.py" <图片> <meta.json> <输出目录>
+python3 "$SKILL_DIR/scripts/digitize.py" <图片> <meta.json> <输出目录>
+cd "$SKILL_DIR" && python3 "digitize.py" <图片> <meta.json> <输出目录>
+```
+
+推荐第一种（绝对路径，与工作目录无关）。输出目录不存在会自动创建。
+**只需 Python 3.8+ 标准库**，不依赖 PIL/numpy/matplotlib。
+
+输入材料：PNG/JPG 曲线图片 + meta.json
+必产交付物：data.csv(series,x,y)、figure.svg、result.json
+
+**关于 case.json**：本题输入材料中**通常没有** case.json / output_contract。
+脚本内的 `load_case_json` 只在确实存在时才生效（兼容其他题型）；
+**找不到 case.json 属正常情况，不要报错、不要停摆、更不要因此不产出交付物**，
+直接按上面的必产清单落盘即可。
+
+
 ## 0. 本题到底在做什么（先划清边界）
 
 **做的是**：把图片里**视觉上能辨认**的曲线，按给定坐标刻度反解成数值表，再用真矢量重画一遍。
@@ -14,27 +48,62 @@ description: 从二维折线图/竖棒图的 PNG/JPG 图片恢复曲线数据并
 - **严禁把原 PNG/JPG 位图整体嵌入 SVG 冒充矢量重绘**。产物里不允许出现 `<image>`、`data:image`、`base64`、`<foreignObject>`。
 - 不扩展为任意自然照片、概念插画、复杂工程图纸的矢量化重建。只处理二维折线图与竖棒图。
 
-## 1. 运行时接口（组织方修订 v2，权威）
+## 1. 运行时接口与执行步骤（题面原文，权威）
+
+题面规定的调用方式：
 
 ```
 digitize.py <图片> <meta.json> <输出目录>
 ```
 
-产物（输出目录下）：
+### Step 0：先定位 Skill 包与输入（**不做这步后面必然 FileNotFound**）
+
+Skill 包可能被解压到任意目录，当前工作目录**不一定**是包目录。
+先确定包根 `SKILL_DIR`（含本 SKILL.md 的目录），再确认输入文件真实存在：
+
+```bash
+# 1) 定位包根：本文件所在目录即包根。若不确定，按下列顺序找：
+#    当前目录 → ./skill → ./skills/* → 上级目录 → 环境变量给出的路径
+ls digitize.py scripts/digitize.py 2>/dev/null
+
+# 2) 列出输入材料，确认图片与 meta.json 的真实文件名（不要假设文件名）
+ls -la <输入目录>
+```
+
+**包根与 `scripts/` 下都有同名入口**，以下三种调用等价、产物字节一致：
+
+```bash
+python3 "$SKILL_DIR/digitize.py" <图片> <meta.json> <输出目录>
+python3 "$SKILL_DIR/scripts/digitize.py" <图片> <meta.json> <输出目录>
+cd "$SKILL_DIR" && python3 digitize.py <图片> <meta.json> <输出目录>
+```
+
+推荐第一种（绝对路径，与工作目录无关）。输出目录不存在会自动创建。
+
+### Step 0.5：环境探测（不假设第三方库存在）
+
+本题 resources 只声明 harness + dataset，**不保证 PIL/numpy/matplotlib 可用**。
+本 Skill 的 PNG/JPEG 解码是纯标准库实现，无需任何第三方库即可运行：
+
+```bash
+python3 -c "import sys; print(sys.version)"      # 只需 Python 3.8+
+```
+
+### 必产交付物（题面「平台怎样测试这个 Skill」明列）
 
 | 文件 | 内容 | 硬约束 |
 |---|---|---|
-| `data.csv` | 恢复的数据 | **表头固定 `series,x,y`**，一点一行 |
-| `figure.svg` | 重绘图 | 文字为 `<text>`；折线 `<polyline>`、竖棒 `<rect>`；**禁位图嵌入** |
-| `result.json` | 状态与自检 | `status` / `points_by_series` / `frame_source` / `y_axis_type` |
-| `metrics.json` | 标定与几何 | 坐标框像素、轴范围、各系列像素数、竖棒左右边界 |
-| `changes.md` | 人读变更说明 | 口径、降级项、边界声明 |
-| `issues.json` | 问题清单 | 逐条 code + severity |
+| `data.csv` | 恢复的曲线数据表 | **表头固定 `series,x,y`**，一点一行 |
+| `figure.svg` | 可编辑重绘矢量图 | 文字为 `<text>`；折线 `<polyline>`、竖棒 `<rect>`；**禁位图嵌入** |
+| `result.json` | 符合平台统一约定的结果 | `status` / `points_by_series` / `frame_source` / `y_axis_type` |
 
-**Step 0（最高优先）**：若输入目录存在 `case.json`，先读 `output_contract`，
-按其声明的文件名/字段逐项落实（本 skill 的 `load_case_json` /
-`predict_unsatisfiable` / `emit_contract_outputs` 三件套自动处理别名映射）。
-契约与默认产物名冲突时**以契约为准**，并在 `result.json.contract_mapping` 登记映射关系。
+附带产出（增强可核验性，非题面必需但一并落盘）：
+`metrics.json`（标定与几何）、`changes.md`（口径与降级说明）、`issues.json`（问题清单）。
+
+**注意**：本题输入材料只有「PNG/JPG 图片 + meta.json」，**没有 case.json、
+没有 output_contract、没有固定的 /input 或 /app 路径**。一切以命令行传入的
+实际路径为准。脚本内保留的 `load_case_json` 仅在**确实存在** case.json 时才生效
+（兼容其他题型），本题正常流程不会触发，不要因为找不到 case.json 而报错或停摆。
 
 ## 2. 输入规格
 

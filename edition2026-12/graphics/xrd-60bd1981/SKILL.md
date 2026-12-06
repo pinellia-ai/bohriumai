@@ -13,16 +13,52 @@ description: |
 
 # XRD Figure Self-Check Repair — XRD 图稿自查与修复 Skill
 
+## 运行时第一步：定位包根与输入（**必做，否则后续必然 FileNotFound**）
+
+Skill 包可能被解压到任意目录，**当前工作目录不一定是包目录**；
+本题题面**没有规定** `/input`、`/app` 之类的固定路径，一切以命令行传入的实际路径为准。
+
+```bash
+# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录。不确定时按序查找：
+#    当前目录 → ./skill → ./skills/* → 上级目录
+ls "fix_figure.py" "scripts/fix_figure.py" 2>/dev/null
+
+# 2) 列出输入材料，确认**真实文件名**（不要假设文件名）
+ls -la <输入目录>
+```
+
+**包根与 `scripts/` 下都有同名入口**，以下调用等价、产物字节一致：
+
+```bash
+python3 "$SKILL_DIR/fix_figure.py" <图稿包目录> <输出目录>
+python3 "$SKILL_DIR/scripts/fix_figure.py" <图稿包目录> <输出目录>
+cd "$SKILL_DIR" && python3 "fix_figure.py" <图稿包目录> <输出目录>
+```
+
+推荐第一种（绝对路径，与工作目录无关）。输出目录不存在会自动创建。
+**只需 Python 3.8+ 标准库**，不依赖 PIL/numpy/matplotlib。
+
+输入材料：图稿包目录（含 figure.svg、figure.png、data.json、tools/svg2png.py）
+必产交付物：figure.svg、figure.png、issues.json、result.json
+
+**关于 case.json**：本题输入材料中**通常没有** case.json / output_contract。
+脚本内的 `load_case_json` 只在确实存在时才生效（兼容其他题型）；
+**找不到 case.json 属正常情况，不要报错、不要停摆、更不要因此不产出交付物**，
+直接按上面的必产清单落盘即可。
+
+**题面给定工具优先**：输入图稿包自带 `tools/svg2png.py`，这是组织方指定的矢量→位图转换工具。重导出 figure.png 时**必须优先调用该工具**（`python3 <图稿包目录>/tools/svg2png.py ...`，先 `--help` 或读源码确认其参数），只有在它确实不存在或执行失败时才降级到自带光栅化，并在 result.json 如实登记所用渲染器。「矢量图与位图内容完全一致」是本题第 4 个评分维度，用与组织方不同的渲染器会直接导致该维度失分。
+
+
 ## 0. 运行时硬性契约（评分相关，优先级最高，逐条执行）
 
-1. **Step 0 必做——读 output_contract（生死线）**：打开 `/input/case.json` 找 `output_contract`。平台真实结构为
-   `{"<键>":{"type":"path","required":true,"value":"<文件名>"}}` + `output_root:"/app/output"`。
+1. **若存在 case.json 则读 output_contract（本题通常不存在）**：打开 `case.json`（若存在） 找 `output_contract`。平台真实结构为
+   `{"<键>":{"type":"path","required":true,"value":"<文件名>"}}` + `output_root:"<输出目录>"`。
    **必须按 `value` 指定的文件名落盘**——键名各案不同（figure / changes / comparison / labels_check / issues …），
    **产物名与契约不符 = 必填缺失 = 零分**。脚本已内置 `load_case_json` 自动发现 + `emit_contract_outputs_xrd` 契约映射：
    把已真实产出的内容写到契约要求的文件名下（字节一致，非空壳）；无法满足项如实登记 `contract_missing` 且 status=partial，
    **绝不造空文件冒充交付**。contract 缺失时产**通用全集合**（figure.svg / figure.png / issues.json / changes.md /
    repair_log.json / consistency_report.json / tool_probe.json / result.json），宁多勿缺。
-2. **case_id**：从 `/input/case.json` 原样读取，禁止自造；脚本自动写入 result.json。
+2. **case_id**：从 `case.json`（若存在） 原样读取，禁止自造；脚本自动写入 result.json。
 2.5 **figure.png 是必产项**：同赛道 G 系列真实契约即为 `{figure:"figure.png", changes:"changes.md"}`，
    位图是评分必要产物，绝不允许空白占位或省略；降级光栅化必须画出真实内容。
 3. **题面硬口径（S01 逐条）**：
@@ -32,7 +68,7 @@ description: |
    - **SVG↔PNG 一致**：修复后 figure.svg 与重导出 figure.png 内容一致（独立光栅化基准核验，非自报）。
    - **能力边界**：限定约定 XRD 双面板模板；不自动识别未知物相、不做晶体结构分析、不作新材料学结论。
 4. **运行时脚本接口（题面明文）**：`fix_figure.py <图稿包目录> <输出目录>`。图稿包 = figure.svg + figure.png + data.json + tools/svg2png.py（以输入实际文件为准）。
-5. **路径**：过程写 `/app/work/`；最终产物写 `/app/output/`（figure.svg / figure.png / issues.json / result.json + 对账产物）。
+5. **路径**：过程写 `<工作目录>/`；最终产物写 `<输出目录>/`（figure.svg / figure.png / issues.json / result.json + 对账产物）。
 6. **尽早落盘**：先写最小可用 result.json（status=partial）再增强；中断时已落盘内容诚实合法。
 7. **预算**：64 模型请求 / 900 秒 / 16384 token。解析/核验/修复全部脚本化一次完成；模型只做未决项裁定与 result.json 汇总。
 8. **真实性**：结果如实说明运行状态/来源/限制；不捏造科学数据或未完成的软件检查；一致性核验是独立基准几何覆盖口径（降级渲染器差异如实登记），不冒充专业渲染器逐像素全等。
@@ -48,7 +84,7 @@ description: |
 
 ## 2. 输入识别（Step 0 续）
 
-1. `ls /input/`：case.json、task.md、图稿包目录（figure.svg / figure.png / data.json / tools/svg2png.py）。
+1. `ls <输入目录>`：case.json、task.md、图稿包目录（figure.svg / figure.png / data.json / tools/svg2png.py）。
 2. **data.json 严格读取**：NaN/Inf 拒绝（退 2）；结构校验（samples[].name/peaks[].two_theta、axes.x_min/x_max/x_step、cards[].pdf_number/peaks、layout.panels）；缺失关键字段如实报错不臆造。
 3. **figure.svg 真实解析**：ElementTree 全量重抽文本（含 tspan 逐字）/路径/直线/矩形/圆/颜色/transform 复合坐标；不信任任何自报。
 4. 图稿包缺 figure.svg 或 data.json → 退 2（INPUT_UNUSABLE）；SVG 无文本元素 → 退 1（EMPTY_INPUT）。
@@ -64,7 +100,7 @@ python3 scripts/fix_figure.py <包目录> <输出目录>   # 内部自动探测�
 ## 3. 自查修复流水线 — `scripts/fix_figure.py`（X1–X8）
 
 ```bash
-python3 scripts/fix_figure.py /input/figure_package /app/output/
+python3 scripts/fix_figure.py <图稿包目录> <输出目录>/
 # 产物：figure.svg（修复后矢量）/ figure.png（重导出位图）/ issues.json（逐项问题与修复）
 #      / repair_log.json（改动留痕）/ tool_probe.json / consistency_report.json
 # 退出码：0=修复完成且一致性通过；1=有未决阻断/一致性不达标/空输入；2=输入不可用
@@ -93,11 +129,11 @@ python3 scripts/fix_figure.py /input/figure_package /app/output/
 ## 4. 工作流程（Agent 执行序）
 
 1. Step 0 读契约与输入（§0/§2），落盘最小 result.json（partial）。
-2. 跑 `fix_figure.py <包目录> /app/output/`（内部完成探测/解析/核验/修复/重导出/一致性）。
+2. 跑 `fix_figure.py <包目录> <输出目录>/`（内部完成探测/解析/核验/修复/重导出/一致性）。
 3. 读 issues.json：fixed 项核对 basis 是否全部指向 data.json；unresolved 项按模板与 data.json 裁定（补刻度标签/样品名标签须按模板几何，登记 changes）；X6 blocking（输入曲线偏离数据）→ **不得改数据路径**，如实登记须人工裁定，status=partial。
 4. 未决项处理后重跑 fix_figure.py 复核（幂等：正确元素零误报）。
 5. 汇总 result.json（§5），status 按退出码与 issues 诚实定级。
-6. 自查清单（§7）逐项过，落盘 /app/output/。
+6. 自查清单（§7）逐项过，落盘 <输出目录>/。
 
 ## 5. 输出契约（output_contract 缺失时的兜底结构）
 
@@ -151,7 +187,7 @@ python3 scripts/fix_figure.py /input/figure_package /app/output/
 9. [ ] SVG↔PNG 独立基准 coverage≥0.90？颜色失配如实登记？
 10. [ ] issues.json 逐项元素/问题/修复齐全？unresolved 不冒充 fixed？
 11. [ ] 修复后 SVG 文字可编辑/数据对象真实矢量（非位图嵌入）？
-12. [ ] 退出码与 status 诚实对应？跨重复运行字节一致？产物落 /app/output/？
+12. [ ] 退出码与 status 诚实对应？跨重复运行字节一致？产物落 <输出目录>/？
 
 ## 8. 效率约束与本地实测记录
 
@@ -205,4 +241,4 @@ S 系列无契约实物，按题面文字推断的产物集合与隐藏案例契
 - 一致性核验为**独立光栅化基准几何覆盖口径**（降级渲染器字体/抗锯齿与专业渲染器有差异）；不冒充逐像素全等；颜色失配像素数如实登记。
 - svg_raster.py 是**降级光栅化器**（5x7 点阵 ASCII 文本，CJK 占位框+计数）；包内约定转换器可用时优先；专业渲染须 rsvg-convert/inkscape 等声明工具。
 - 峰位/卡片号修复依据**最近邻唯一可裁定**原则；超窗/无依据项 unresolved 不臆改。
-- 演示数据为合成 XRD（洛伦兹展宽），非正式案例材料；正式运行以 /input/ 实际图稿包为准。
+- 演示数据为合成 XRD（洛伦兹展宽），非正式案例材料；正式运行以命令行传入的实际图稿包目录为准。

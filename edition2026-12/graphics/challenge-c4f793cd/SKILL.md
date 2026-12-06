@@ -5,9 +5,43 @@ description: 生物实验样本计数与误差线作图 Skill。按 design.json 
 
 # 生物实验样本计数与误差线（S04 · challenge-c4f793cd）
 
+## 运行时第一步：定位包根与输入（**必做，否则后续必然 FileNotFound**）
+
+Skill 包可能被解压到任意目录，**当前工作目录不一定是包目录**；
+本题题面**没有规定** `/input`、`/app` 之类的固定路径，一切以命令行传入的实际路径为准。
+
+```bash
+# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录。不确定时按序查找：
+#    当前目录 → ./skill → ./skills/* → 上级目录
+ls "make_plot.py" "scripts/make_plot.py" 2>/dev/null
+
+# 2) 列出输入材料，确认**真实文件名**（不要假设文件名）
+ls -la <输入目录>
+```
+
+**包根与 `scripts/` 下都有同名入口**，以下调用等价、产物字节一致：
+
+```bash
+python3 "$SKILL_DIR/make_plot.py" <raw.csv> <design.json> <输出目录>
+python3 "$SKILL_DIR/scripts/make_plot.py" <raw.csv> <design.json> <输出目录>
+cd "$SKILL_DIR" && python3 "make_plot.py" <raw.csv> <design.json> <输出目录>
+```
+
+推荐第一种（绝对路径，与工作目录无关）。输出目录不存在会自动创建。
+**只需 Python 3.8+ 标准库**，不依赖 PIL/numpy/matplotlib。
+
+输入材料：raw.csv 原始实验数据表 + design.json 实验设计说明
+必产交付物：figure.svg、figure.png(600dpi)、caption.txt(英文)、result.json
+
+**关于 case.json**：本题输入材料中**通常没有** case.json / output_contract。
+脚本内的 `load_case_json` 只在确实存在时才生效（兼容其他题型）；
+**找不到 case.json 属正常情况，不要报错、不要停摆、更不要因此不产出交付物**，
+直接按上面的必产清单落盘即可。
+
+
 ## 0. 运行时硬性契约（最高优先级）
 
-**Step 0：先读 `/input/case.json`（若存在）。** 其中 `output_contract` 是产物文件名与必填项的权威定义，逐字段原样落实：
+**Step 0：先读 `case.json`（若存在）（若存在）。** 其中 `output_contract` 是产物文件名与必填项的权威定义，逐字段原样落实：
 - 每个 `required:true` 项必须落盘真实内容（从已产出文件复制真实字节，禁止空壳）。
 - 键名/扩展名映射见 `scripts/make_plot.py` 的 `_ALIAS_BY_KEY/_ALIAS_BY_EXT`；无法满足的必填项如实登记 `contract_missing` 并置 `status=partial`，**绝不造空文件充数**。
 - 无 case.json 时按题面通用契约产出：`figure.svg` + `figure.png`(600dpi) + `caption.txt`(英文) + `result.json`（另附 metrics.json / changes.md / issues.json 宁多勿缺）。
@@ -48,7 +82,7 @@ python3 scripts/make_plot.py <raw.csv> <design.json> <输出目录>
 ## 3. 六步工作流
 
 ```
-Step 0  读 /input/case.json 契约（见上）
+Step 0  读 case.json（若存在） 契约（见上）
 Step 1  python3 scripts/make_plot.py <raw.csv> <design.json> <out>
         ├─ 读 design → 规范化口径（缺失即 blocked）
         ├─ 读 raw → 缺失/非数值行登记丢弃（不插值不补造）

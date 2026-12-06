@@ -16,17 +16,51 @@ description: |
 
 # Fluorescence Microscopy Panel — 荧光显微组图与比例尺 Skill
 
+## 运行时第一步：定位包根与输入（**必做，否则后续必然 FileNotFound**）
+
+Skill 包可能被解压到任意目录，**当前工作目录不一定是包目录**；
+本题题面**没有规定** `/input`、`/app` 之类的固定路径，一切以命令行传入的实际路径为准。
+
+```bash
+# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录。不确定时按序查找：
+#    当前目录 → ./skill → ./skills/* → 上级目录
+ls "make_figure.py" "scripts/make_figure.py" 2>/dev/null
+
+# 2) 列出输入材料，确认**真实文件名**（不要假设文件名）
+ls -la <输入目录>
+```
+
+**包根与 `scripts/` 下都有同名入口**，以下调用等价、产物字节一致：
+
+```bash
+python3 "$SKILL_DIR/make_figure.py" <输入目录> <输出目录>
+python3 "$SKILL_DIR/scripts/make_figure.py" <输入目录> <输出目录>
+cd "$SKILL_DIR" && python3 "make_figure.py" <输入目录> <输出目录>
+```
+
+推荐第一种（绝对路径，与工作目录无关）。输出目录不存在会自动创建。
+**只需 Python 3.8+ 标准库**，不依赖 PIL/numpy/matplotlib。
+
+输入材料：figure.json + 多页 16 位灰度 TIFF（元数据在 OME-XML 或同名 JSON）
+必产交付物：figure.svg、figure.pdf、figure.png(300dpi)、figure_info.json、result.json
+
+**关于 case.json**：本题输入材料中**通常没有** case.json / output_contract。
+脚本内的 `load_case_json` 只在确实存在时才生效（兼容其他题型）；
+**找不到 case.json 属正常情况，不要报错、不要停摆、更不要因此不产出交付物**，
+直接按上面的必产清单落盘即可。
+
+
 ## 0. 运行时硬性契约（评分相关，优先级最高，逐条执行）
 
-1. **Step 0 必做——读 output_contract（生死线）**：打开 `/input/case.json`，找到 `output_contract`。平台真实结构为
-   `{"<键>": {"type":"path","required":true,"value":"<文件名>"}}` + `output_root:"/app/output"`。
+1. **若存在 case.json 则读 output_contract（本题通常不存在）**：打开 `case.json`（若存在），找到 `output_contract`。平台真实结构为
+   `{"<键>": {"type":"path","required":true,"value":"<文件名>"}}` + `output_root:"<输出目录>"`。
    **必须按 `value` 指定的文件名落盘**——键名各案不同（figure / figure_svg / figure_pdf / figure_info / changes / comparison / issues …），
    **产物名与契约不符 = 必填缺失 = 零分**。同赛道 G02/G03 的真实契约就是 `{figure:"figure.png", changes:"changes.md"}`（G03 另含 `comparison:"before_after.png"`），
    而**题面文字只说"figure.svg 和 figure.pdf"，据此少产 PNG 就会 0 分**。
    `make_figure.py` 已内置 `load_case_json` 自动发现 + `emit_contract_outputs` 契约映射，把已真实产出的内容写到契约要求的文件名下（**字节一致，非空壳**）；
    无法满足项如实登记 `contract_missing` 且 `status=partial`，**绝不造空文件冒充交付**。
    contract 缺失时产**通用全集合**（figure.svg / figure.pdf / figure.png / figure_info.json / comparison.png / issues.json / changes.md / result.json），宁多勿缺。
-2. **case_id**：从 `/input/case.json` 原样读取，禁止自造；脚本自动写入 result.json。
+2. **case_id**：从 `case.json`（若存在） 原样读取，禁止自造；脚本自动写入 result.json。
 3. **题面四评分维度（S03 逐条，全部机器核验）**：
    - **通道对应与元数据换算**：各样品与荧光通道准确对应；物理像素尺寸、位深读取与单位换算正确。
      → 声明顺序 vs 元数据实际顺序 vs TIFF 页数三方核对，不符登记 `channel_order_mismatch` 并**以元数据实际顺序做图**；单位归一 µm；位深以 TIFF 实测为准。
@@ -42,7 +76,7 @@ description: |
      → 配置出现 `crop`/`roi` 一律忽略并登记 `crop_rejected`；`panel_h_px` 与原图纵横比不符一律按宽等比缩放并登记 `non_uniform_stretch_rejected`。
    - **严禁使用生图模型重绘或篡改真实显微结构**。→ 全流程只做线性灰度→颜色映射与降采样选点，原始像素不被改写，无任何生成式环节。
    - **不增加细胞计数、图像分割或病理诊断**。→ 配置请求 `count_cells`/`segment`/`diagnosis` 一律忽略并登记。
-6. **路径**：过程写 `/app/work/`；最终产物写 `/app/output/`。
+6. **路径**：过程写 `<工作目录>/`；最终产物写 `<输出目录>/`。
 7. **尽早落盘**：阻断分支也写 figure_info.json(status=blocked) + issues.json + changes.md + result.json；中断时已落盘内容诚实合法。
 8. **预算**：64 模型请求 / 900 秒 / 16384 token。读图/换算/组图/导出/对账全部脚本化一次完成；模型只做口径歧义裁定与 result.json 汇总。
 9. **真实性**：不捏造显微结构、不捏造未完成的检查；物理尺寸不可用时**不画比例尺**、不默认 µm；PDF 非 ASCII 文本降级如实登记。
@@ -56,7 +90,7 @@ description: |
 
 ## 2. 输入识别（Step 0 续）
 
-1. `ls /input/`：case.json、task.md、`figure.json`、多页 TIFF、可能存在的 `*.ome.xml` / 同名 `*.json`。
+1. `ls <输入目录>`：case.json、task.md、`figure.json`、多页 TIFF、可能存在的 `*.ome.xml` / 同名 `*.json`。
 2. **figure.json 严格读取**：顶层必须是对象；缺文件退 2（`config_unreadable`）。
 3. **samples 规范化**：兼容 `samples`/`images`/`panels`，列表或字典；每项兼容 `file`/`path`/`filename`/`tiff`/`image`；通道兼容 `channels`/`channel_order`，元素可为字符串或 `{name}`。
 4. **samples 为空** → 退 2（`no_samples`），**不产虚假成功**。
@@ -85,7 +119,7 @@ Step 1 读图与元数据 → Step 2 通道核对 → Step 3 统一显示范围
 ### Step 1｜读多页 TIFF 与元数据（判据组 D1）
 
 ```bash
-python3 scripts/make_figure.py /input /app/output
+python3 "$SKILL_DIR/make_figure.py" <输入目录> <输出目录>
 ```
 
 - **逐页解码**：`read_tiff` 返回每页 `{width,height,bits,pixels,compression,tiled,description,tags}`。
@@ -164,7 +198,7 @@ python3 scripts/make_figure.py /input /app/output
 ### Step 6｜导出与自审（判据组 D4）
 
 ```bash
-python3 scripts/audit_figure.py /app/output
+python3 scripts/audit_figure.py <输出目录>
 ```
 
 产物：
@@ -289,7 +323,7 @@ G02 式 / G03 式（含 comparison）/ 全集合 / 重命名（plate_final.png �
 
 ## 8. 自查清单（交付前逐条核对）
 
-- [ ] 读了 `/input/case.json` 的 `output_contract`，产物名逐键对齐 `value`
+- [ ] 读了 `case.json`（若存在） 的 `output_contract`，产物名逐键对齐 `value`
 - [ ] `figure.png` 真实非空白且**写了 pHYs**（300dpi 可证明）
 - [ ] `figure.svg` 文字全部 `<text>` 可编辑，显微图像为 base64 位图
 - [ ] `figure.pdf` MediaBox 与 dpi 换算一致，文本为 `Tj` 未转曲
