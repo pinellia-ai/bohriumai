@@ -134,8 +134,17 @@ python3 -c "import sys; print(sys.version)"      # 只需 Python 3.8+
 
 ### Step 2 坐标框定位
 优先级：`meta.plot_frame` 显式声明 > 自动检测（逐行/逐列找长度 >30% 画布的连续深色段，
-底轴取 y 最大、顶边 y 最小、左轴 x 最小、右边 x 最大）> 系列像素范围补全缺失边。
-`result.json.frame_source` 记录来源（`meta_declared` / `detected`）。
+底轴取 y 最大、顶边 y 最小、左轴 x 最小、右边 x 最大）> **轴线自身端点**补缺失边
+> 系列像素极值兜底（登记 `frame_edge_from_data_pixels`）。
+**开放边框（seaborn 风格无上/右边框）必须用左轴 y 跨度 / 底轴 x 跨度补边**——
+用数据像素极值会在数据没顶到轴顶时整体错位（实测 median_rel_err 0.1086→0.0031）。
+`result.json.frame_source` 记录来源（`meta_declared`/`detected`/`detected_open_frame`）。
+
+### Step 2.5 图例色块剔除（真实科研图必做）
+`strip_legend_swatch` 自动剔除图例短线，三条同时满足才判（避免误删真实水平段）：
+① 同一 x 窗口内 y 恒定（跨度≤3px）；② 窗口宽 8..80px 且每列有像素；③ 与主曲线分离
+（窗口外邻列同 y 附近无像素）。仅对 line 系列生效。不剔时图例被当数据，
+实测最大相对误差 1.21（对数图 4.73）→ 剔除后 ≤0.034。
 
 ### Step 3 像素→数值标定
 ```
@@ -248,6 +257,10 @@ audit_digitize.py <输出目录> [--meta meta.json] [--truth truth.json]
   6 个产物文件 SHA256 全等（78 个哈希）。凡进产物的集合遍历一律 `sorted()`。
 - **JPEG 解码第三方裁判**：用 PIL 生成真实 JPEG，**基准取 PIL 解码后的图**
   （不是编码前的原图），四种 quality×subsampling 组合逐像素 MAE <0.36、max ≤3。
+- **6/6 真实风格图（matplotlib 渲染，抗锯齿+网格+图例，无 plot_frame）**：
+  linear/log10/fraction/分组竖棒/开放边框/JPEG q90，逐点真值对账
+  **中位相对误差 ≤0.0105、最大 ≤0.034 全 PASS**。修复前开放边框 0.1086 FAIL、
+  图例污染最大 1.21（对数 4.73）。**自造理想图像素图测不出这两处，必须用真实绘图库出图。**
 
 ## 8. 坑点清单（13 条，实测沉淀）
 

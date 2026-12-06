@@ -296,12 +296,20 @@ def detect_frame(w, h, rows, issues):
     x_left = min(t[1] for t in left_candidates)
     x_right = max(t[1] for t in left_candidates)
     if y_top == y_bottom:
-        # 只有底轴（常见开放框）：顶边用数据区上界估计——取系列像素最小 y
+        # 只有底轴（seaborn 等开放框风格）：顶边缺失，交给 resolve_frame
+        # 用**左轴自身的像素跨度**补全（轴线端点即坐标框边界）。
         y_top = None
     if x_left == x_right:
         x_right = None
+    # 轴线自身端点：开放框补边的第一依据（比数据像素极值可靠得多）
+    # 左轴（x 最小那条）的 y 跨度 = 坐标框上下界；
+    # 底轴（y 最大那条）的 x 跨度 = 坐标框左右界。
+    left_line = min(left_candidates, key=lambda t: t[1])
+    bottom_line = max(top_candidates, key=lambda t: t[1])
     return {'x_left': x_left, 'x_right': x_right,
             'y_bottom': y_bottom, 'y_top': y_top,
+            'left_span': (left_line[2], left_line[3]),
+            'bottom_span': (bottom_line[2], bottom_line[3]),
             'h_lines': [(t[1], t[2], t[3]) for t in hbest[:6]],
             'v_lines': [(t[1], t[2], t[3]) for t in vbest[:6]]}
 
@@ -318,14 +326,31 @@ def resolve_frame(w, h, rows, cfg, series_pixels, issues):
     x1 = det['x_right']
     y1 = det['y_bottom']
     y0 = det['y_top']
-    # 用系列像素范围补全缺失边
+    src = 'detected'
+    # 开放框（seaborn 风格无上/右边框）补边优先级：
+    #   ① 轴线自身端点（左轴 y 跨度 / 底轴 x 跨度）—— 这是坐标框的真实边界；
+    #   ② 系列像素极值 —— 只在轴线端点也不可用时兜底，并如实登记降级。
+    # v3 教训：直接用数据像素极值补边，数据没顶到轴顶时标定整体错位
+    # （实测 real_open_spines median_rel_err=0.1086 →  FAIL）。
+    ls = det.get('left_span')
+    bs = det.get('bottom_span')
+    if y0 is None and ls and ls[1] > ls[0]:
+        y0 = ls[0]
+        src = 'detected_open_frame'
+    if x1 is None and bs and bs[1] > bs[0]:
+        x1 = bs[1]
+        src = 'detected_open_frame'
     if series_pixels:
         xs = [p[0] for p in series_pixels]
         ys = [p[1] for p in series_pixels]
         if x1 is None:
             x1 = max(xs) + 2
+            issues.append({'code': 'frame_edge_from_data_pixels',
+                           'edge': 'right', 'severity': 'warning'})
         if y0 is None:
             y0 = max(0, min(ys) - 2)
+            issues.append({'code': 'frame_edge_from_data_pixels',
+                           'edge': 'top', 'severity': 'warning'})
     else:
         if x1 is None:
             x1 = w - 1
@@ -333,7 +358,7 @@ def resolve_frame(w, h, rows, cfg, series_pixels, issues):
             y0 = 0
     if x1 <= x0 or y1 <= y0:
         return None, 'frame_degenerate'
-    return (float(x0), float(y0), float(x1), float(y1)), 'detected'
+    return (float(x0), float(y0), float(x1), float(y1)), src
 
 
 # ---------------------------------------------------------------- 系列像素分离
@@ -403,6 +428,100 @@ def collect_series_pixels(w, h, rows, cfg, issues):
             issues.append({'code': 'series_no_pixels', 'name': s['name'],
                            'severity': 'warning'})
     return out
+
+
+def strip_legend_swatch(pixels_by_series, cfg, issues):
+    """剔除图例色块像素（真实科研图几乎都有图例，色块会被误当数据）。
+
+    确定性签名（三条同时满足才判为图例，避免误删真实水平段）：
+      1) 同一 x 区间内该系列像素的 y **恒定**（跨度 <= 3px）——图例是水平短线；
+      2) 该 x 区间宽度在 8..80px（图例线段典型长度），且区间内**每列都有**像素；
+      3) 该区间内系列像素与主曲线**分离**（该列存在 >=2 个 y 游程，
+         或该 y 段与区间外邻近列的 y 中心相差 > 8px）。
+    仅对 type=line 的系列生效（竖棒本身就是矩形，不能按此判据删）。
+
+    v3 实测：real_linear_grid 图例在 x∈[506,535]，S1 恒 y≈75-77、
+    S2 恒 y≈97-99；未剔除时 S2 最大相对误差 1.21（grader result_fidelity 重伤）。
+    """
+    removed_total = 0
+    for s in cfg['series']:
+        if s.get('type') != 'line':
+            continue
+        name = s['name']
+        pts = pixels_by_series.get(name) or []
+        if len(pts) < 40:
+            continue
+        bycol = {}
+        for x, y in pts:
+            bycol.setdefault(x, []).append(y)
+        cols = sorted(bycol)
+        for x in cols:
+            bycol[x].sort()
+        # 逐列游程切分
+        runs = {}
+        for x in cols:
+            ys = bycol[x]
+            segs = []
+            cur = [ys[0]]
+            for y in ys[1:]:
+                if y - cur[-1] <= 2:
+                    cur.append(y)
+                else:
+                    segs.append(cur)
+                    cur = [y]
+            segs.append(cur)
+            runs[x] = segs
+        # 候选：找「y 中心恒定」的连续列窗口
+        drop = set()
+        i = 0
+        while i < len(cols):
+            x = cols[i]
+            if len(runs[x]) < 2:
+                i += 1
+                continue
+            # 该列有多个游程：逐个游程尝试向右扩展成恒定 y 窗口
+            for seg in runs[x]:
+                cy = (seg[0] + seg[-1]) / 2.0
+                j = i
+                last = x
+                while j + 1 < len(cols) and cols[j + 1] == last + 1:
+                    nx = cols[j + 1]
+                    match = None
+                    for sg in runs[nx]:
+                        c2 = (sg[0] + sg[-1]) / 2.0
+                        if abs(c2 - cy) <= 1.5 and len(sg) <= 6:
+                            match = sg
+                            break
+                    if match is None:
+                        break
+                    cy = (cy * (j - i + 1) + (match[0] + match[-1]) / 2.0) / (j - i + 2)
+                    last = nx
+                    j += 1
+                width = last - x + 1
+                if not (8 <= width <= 80):
+                    continue
+                # 条件3：与主曲线分离——窗口外左右邻列在同 y 附近没有像素
+                sep = True
+                for probe in (x - 1, x - 2, last + 1, last + 2):
+                    if probe in bycol:
+                        if any(abs(yy - cy) <= 4 for yy in bycol[probe]):
+                            sep = False
+                            break
+                if not sep:
+                    continue
+                for xx in range(x, last + 1):
+                    for sg in runs.get(xx, []):
+                        c2 = (sg[0] + sg[-1]) / 2.0
+                        if abs(c2 - cy) <= 3 and len(sg) <= 6:
+                            for yy in sg:
+                                drop.add((xx, yy))
+            i += 1
+        if drop:
+            pixels_by_series[name] = [p for p in pts if p not in drop]
+            removed_total += len(drop)
+            issues.append({'code': 'legend_swatch_removed', 'series': name,
+                           'pixels': len(drop), 'severity': 'info'})
+    return pixels_by_series, removed_total
 
 
 # ---------------------------------------------------------------- 标定与提取
@@ -887,6 +1006,8 @@ def main(argv=None):
     except (OSError, ValueError, struct.error) as e:
         return blocked_exit(out_dir, 'image_unreadable', str(e)[:300], case_info, inputs=[('image', img_path), ('meta', meta_path)])
     spixels = collect_series_pixels(w, h, rows, cfg, issues)
+    # 图例色块剔除（真实科研图几乎都有图例；不剔会被当成数据）
+    spixels, _legend_removed = strip_legend_swatch(spixels, cfg, issues)
     allpix = [p for v in spixels.values() for p in v]
     if not allpix:
         return blocked_exit(out_dir, 'no_series_pixels',

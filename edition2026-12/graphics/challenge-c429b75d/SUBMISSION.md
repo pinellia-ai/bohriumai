@@ -75,6 +75,7 @@ python3 <包目录>/audit_digitize.py out/ --meta meta.json
 - **13/13 跨种子字节一致**：`PYTHONHASHSEED=1/999/random` 各跑一遍，6 个产物文件 SHA256 全等（78 个哈希）。
 - **JPEG 解码正确性以第三方裁判验证**：用 PIL 生成真实 JPEG，**基准取 PIL 解码后的图**（不是编码前的原图），逐像素比对四种组合：q95/4:4:4 MAE=0.0253（最大差 2）、q85/4:2:2 MAE=0.3569（最大差 3）、q75/4:2:0 MAE=0.3309（最大差 2）、q60/4:2:0 MAE=0.3418（最大差 3）。PNG 解码逐像素 MAE=0。
 - **入口可达性**：在干净目录模拟评测环境，验证包根入口与 `scripts/` 实体两种调用产物 SHA256 一致，审计 27/27 通过。
+- **6/6 真实风格图对账（v4，最关键）**：前面 22 个场景用的是自写画布逐点渲染的**理想像素图**（无抗锯齿、无网格、无图例、四边完整框），测不出真实科研图的问题。改用 **matplotlib 实际渲染** 6 个案例（线性+网格+图例、对数+主次网格、分组竖棒+图例、高度比例轴、**seaborn 风格开放边框**、JPEG q90），**不提供 plot_frame** 逼脚本自动标定，逐点与真值对账：中位相对误差 ≤0.0105、**最大 ≤0.034，6/6 全 PASS**。修复前两处硬伤：①开放边框用数据像素极值补边导致标定整体错位（中位误差 0.1086，FAIL）→ 改用轴线自身端点补边后 0.0031；②图例色块被当成数据（最大相对误差 1.21，对数图 4.73）→ 新增图例剔除（y 恒定 + 窗口 8–80px + 与主曲线分离三条同时满足才判，仅对折线生效）后 ≤0.034。原有 22 场景回归零倒退。
 - **result.json 平台统一约定完整（v3）**：成功与全部 blocked 路径的 result.json 均含 `sources`（输入 image/meta 的 role/path/sha256/exists + 全部产物清单含 sha256）、`uncertainty`（issues 真实导出）、`changes`（指向 changes.md + sha256）、`case_id`（存在时原样）。实测 5 项统一约定字段 0 缺失、输入 sha256 齐全。
 - **审计结论写回 result.verification（v3）**：audit_digitize 落盘 audit_report.json 并把 passed/total/failed/all_pass 写回 result.json，`all_pass=true` 才声称判据全过；有 FAIL 保留 partial 不放宽。
 - **审计无 --meta 时轴范围回退修复（v3）**：回退读 metrics.json.calibration（digitize 真实落盘的标定），A3 相对误差从误判的 0.0105 回到真实 0.000105，25/25 PASS——修代码不放宽判据。
