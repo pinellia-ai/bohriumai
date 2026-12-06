@@ -1,0 +1,33 @@
+{
+ "case_id": "C03",
+ "case_material_nature": "选手提前公开冻结的真实文献有限摘录 + 选手自编业务情景旧表",
+ "change_requests": "../../materials/change-requests.json",
+ "domain": "材料科学",
+ "evidence_file": "../../materials/existing-evidence.json",
+ "existing_library": "../../materials/existing-library.json",
+ "material_version": "1.0.0",
+ "mode": "maintain",
+ "network_policy": "offline_materials_only",
+ "output_directory": "outputs/C03",
+ "quantity_policy": "目标为范围控制，不得为凑数编造；允许不足并说明原因。",
+ "run_profile": {
+  "human_revision": "自动原始输出另存；人工修订记录单独提交",
+  "kind": "frozen_public_task",
+  "max_agent_steps": 40,
+  "max_wall_minutes": 20,
+  "model": "记录实际运行模型与版本，不预设",
+  "network": false
+ },
+ "schema_version": "writing25-input@1.0",
+ "scope": [
+  "孔尺度与孔径分布",
+  "孔容与表面积",
+  "吸附表征曲线"
+ ],
+ "skill_type": "domain_or_general",
+ "source_index": "../../materials/sources.json",
+ "subfield": "多孔材料的气体吸附与孔结构表征",
+ "target_term_count": 7,
+ "title": "证据与维护能力｜来源核查与更新验证",
+ "visibility": "public"
+}

@@ -1,0 +1,79 @@
+{
+ "provenance": {
+  "actor": "contestant_fixture",
+  "nature": "选手自编旧证据，故意含转述与仅用法级条目，用于演示核验流程",
+  "compiled": "2026-12-06"
+ },
+ "evidence": [
+  {
+   "evidence_id": "E01",
+   "term_id": "T01",
+   "source_id": "S2",
+   "excerpt_id": "EX2-1",
+   "locator": "definition",
+   "quote": "Pore with width not exceeding about 2.0 nm (20 Å).",
+   "support_type": "definition",
+   "concept_note": "Gold Book 词条定义"
+  },
+  {
+   "evidence_id": "E02",
+   "term_id": "T02",
+   "source_id": "S1",
+   "excerpt_id": "EX1-4",
+   "locator": "Section 2, pore classification list, item 3",
+   "quote": "pores with widths not exceeding about 2 nm are called micropores.",
+   "support_type": "definition",
+   "concept_note": "与 T01 为同一概念的单复数重复表达"
+  },
+  {
+   "evidence_id": "E03",
+   "term_id": "T03",
+   "source_id": "S1",
+   "excerpt_id": "EX1-99",
+   "locator": "Section 2",
+   "quote": "该文献指出介孔是指孔径介于 2 至 50 纳米之间的孔道结构。",
+   "support_type": "definition",
+   "concept_note": "旧笔记转述，未核对原文"
+  },
+  {
+   "evidence_id": "E04",
+   "term_id": "T04",
+   "source_id": "S1",
+   "excerpt_id": "EX1-12",
+   "locator": "Section 7.1, macropore caveat",
+   "quote": "If macropores are present, the isotherm is no longer nearly horizontal near p/p0 = 1 and the total pore volume cannot be evaluated from such a composite Type IV +Type II isotherm.",
+   "support_type": "term_usage",
+   "concept_note": "仅出现 total pore volume，未给定义；旧表英译 pore capacity 无出处"
+  },
+  {
+   "evidence_id": "E05",
+   "term_id": "T05",
+   "source_id": "S5",
+   "excerpt_id": "EX5-1",
+   "locator": "definition",
+   "quote": "Specific surface area (m2kg−1) determined from the adsorption isotherm of a gas with the help of the Brunauer, Emmett, and Teller model using the conventional value for the molecular cross-section.",
+   "support_type": "definition",
+   "concept_note": "Gold Book 词条定义"
+  },
+  {
+   "evidence_id": "E06",
+   "term_id": "T06",
+   "source_id": "S6",
+   "excerpt_id": "EX6-1",
+   "locator": "definition",
+   "quote": "When the area of the interface between two phases is proportional to the mass of one of the phases (e.g. for a solid adsorbent, for an emulsion or for an aerosol), the specific surface area (a,s or preferably as) is defined as the surface area divided by the mass of the relevant phase.",
+   "support_type": "definition",
+   "concept_note": "Gold Book 词条定义；与 BET 比表面积为上位/下位关系，不得合并"
+  },
+  {
+   "evidence_id": "E07",
+   "term_id": "T07",
+   "source_id": "S1",
+   "excerpt_id": "EX1-14",
+   "locator": "Section 7.2, BJH underestimation",
+   "quote": "It was shown [4, 6, 8] that the Kelvin equation based procedures, such as the BJH method, significantly underestimate the pore size for narrow mesopores (for pore diameter < ∼ 10 nm the pore size will be underestimated by ∼ 20–30 %).",
+   "support_type": "term_usage",
+   "concept_note": "该引文讲 BJH 低估，与吸附滞后无关，属错配证据"
+  }
+ ]
+}

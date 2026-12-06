@@ -1,0 +1,43 @@
+{
+ "provenance": {
+  "actor": "contestant_fixture",
+  "nature": "选手自编公开变更请求，业务结构对齐官方 C03 的六项",
+  "compiled": "2026-12-06"
+ },
+ "requests": [
+  {
+   "request_id": "CR1",
+   "kind": "verify_mapping",
+   "term_id": "T04",
+   "request": "核对总孔容的中英对应：pore capacity 是否规范？材料里有没有更合适的英文表达？"
+  },
+  {
+   "request_id": "CR2",
+   "kind": "merge_forms",
+   "term_id": "T02",
+   "request": "合并重复词形：T02 与 T01 是否同一概念？若是，记录旧 ID 去向。"
+  },
+  {
+   "request_id": "CR3",
+   "kind": "dedupe_source",
+   "source_id": "S7",
+   "request": "处理同一论文的不同入口：S7 与 S1 是否同一作品？不得重复计数。"
+  },
+  {
+   "request_id": "CR4",
+   "kind": "verify_boundary",
+   "term_id": "T03",
+   "request": "核对孔宽边界：介孔的 2–50 nm 边界是否有原文支撑？注意旧证据 E03 是转述。"
+  },
+  {
+   "request_id": "CR5",
+   "kind": "add_term",
+   "request": "尝试新增吸附滞后的规范定义条目（T07 现只有用法级且错配的证据）。"
+  },
+  {
+   "request_id": "CR6",
+   "kind": "explain_limit",
+   "request": "说明未取得全文对结论的影响（W1 仅读有限摘录）。"
+  }
+ ]
+}
