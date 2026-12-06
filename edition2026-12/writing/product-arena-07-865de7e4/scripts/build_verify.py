@@ -325,6 +325,17 @@ def _merge_build_result(out_dir, main_path, repro, counts, all_errors=None):
     ver['build'] = {'report': 'reproducibility.json',
                     'status': repro.get('status'),
                     'all_pass': bool(build_ok)}
+    _pv = repro.get('preview') or {}
+    # 无 TeX → 没有 PDF 可渲染，如实标 not_applicable（不是失败，也不是 null）
+    _pv_status = _pv.get('status')
+    if not _pv_status:
+        _pv_status = ('not_applicable_no_pdf'
+                      if repro.get('status') == 'not_compiled' else 'not_attempted')
+    ver['preview'] = {'report': 'preview_report.json',
+                      'status': _pv_status,
+                      'renderer': _pv.get('renderer'),
+                      'previews_count': _pv.get('previews_count', 0),
+                      'all_pass': _pv_status == 'ok'}
     pc = ver.get('precheck')
     pc_pass = isinstance(pc, dict) and pc.get('all_pass')
     rc = ver.get('reconciliation')
@@ -526,6 +537,25 @@ def main():
                             'bytes_first': size1, 'bytes_rebuild': size2},
         'note': 'PDF 内容哈希可能因时间戳不同而变化，故以页数+非空判定可复现，不比对 sha256',
     }
+    # ---- 真实渲染 PNG 预览（运行时契约明文要求，必须真落盘）
+    # v4 教训：SKILL.md 三处承诺"真实渲染 PDF 预览"，但脚本里一行产 PNG 的代码都没有。
+    # 文字承诺不算交付物。这里在编译产出 PDF 后**自动**渲染，不依赖 Agent 记得调用。
+    preview = {'status': 'not_attempted'}
+    if os.path.isfile(pdf):
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            from render_preview import render_previews as _render
+            preview = _render(pdf, a.out, dpi=150)
+        except Exception as e:
+            preview = {'status': 'error', 'detail': str(e)[:200],
+                       'previews': [], 'previews_count': 0}
+        json.dump(preview, open(os.path.join(a.out, 'preview_report.json'), 'w',
+                                encoding='utf-8'), ensure_ascii=False, indent=2)
+        print('PREVIEW: status=%s renderer=%s previews=%d'
+              % (preview.get('status'), preview.get('renderer'),
+                 preview.get('previews_count', 0)))
+    repro['preview'] = preview
+
     json.dump(repro, open(os.path.join(a.out, 'reproducibility.json'), 'w',
                           encoding='utf-8'), ensure_ascii=False, indent=2)
 

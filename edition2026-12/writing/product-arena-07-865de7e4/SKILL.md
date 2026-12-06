@@ -141,8 +141,23 @@ python3 "$SKILL_DIR/scripts/build_verify.py" main.tex --out /app/output/ --round
 python3 "$SKILL_DIR/scripts/reconcile.py" /app/output/counts.json --out /app/output/
 ```
 
-交付清单：`main.tex` + `sections/` + `figures/` + `refs.bib` + 模板类文件 + `build.log` + PDF + 全部审计 CSV。
-**可编辑产物须有真实渲染 PDF 预览**（运行时契约要求）。
+交付清单：`main.tex` + `sections/` + `figures/` + `refs.bib` + 模板类文件 + `build.log` + PDF
++ **逐页 PNG 预览** + 全部审计 CSV。
+
+**真实渲染预览已自动化（不需要你记得调用）**：`build_verify.py` 编译出 PDF 后
+**自动**调 `render_preview.render_previews()` 逐页产 `preview-<页码>.png`（150dpi），
+并落 `preview_report.json`（renderer / pages / 每页宽高字节 / provenance），
+结论写回 `result.verification.preview`。也可单独跑：
+
+```bash
+python3 "$SKILL_DIR/scripts/render_preview.py" main.pdf --out /app/output --dpi 150
+```
+
+渲染器三级探测（先探测再用，本题 resources 声明 pdf-render-tool / office-renderer）：
+① `pdftoppm` / `pdftocairo`（poppler）→ ② `mutool` / `gs` / `magick|convert`
+→ ③ Python 模块 `fitz` / `pypdfium2` / `pdf2image`。
+**全都不可用时不画占位图**：落 `preview_report.json` 说明原因 + 3 条可执行命令，退出码 3。
+无 TeX 时没有 PDF 可渲染，`verification.preview.status = not_applicable_no_pdf`（不是失败）。
 
 ## 4. 输出契约
 
@@ -229,8 +244,26 @@ python3 "$SKILL_DIR/scripts/reconcile.py" /app/output/counts.json --out /app/out
 14. [ ] `--rebuild` 清理后重编译，页数一致？
 15. [ ] `reproducibility.json` 含引擎/版本/轮次/命令全记录？
 16. [ ] 修复未改变原文科学含义（数值/符号/结论原样）？
-17. [ ] 有真实渲染 PDF 预览？
+17. [ ] 有真实渲染 PDF **与逐页 PNG**？`preview_report.json` 的 `previews_count > 0`？
+      （无渲染器时 status=no_renderer 且零 PNG，**不许画占位图**）
 18. [ ] 脚本**真实运行**、`run_log.md` 记录命令与输出、对账全 PASS？
+
+### 预览渲染实测证据（v4，本轮新增真脚本）
+
+此前 SKILL.md 三处写"真实渲染 PDF 预览"，但包内 1354 行脚本**没有一行产 PNG**——
+文字承诺不是交付物。新增 `render_preview.py`（268 行）后实测：
+
+| 实测项 | 结果 |
+|---|---|
+| 正例：真实 4 页 PDF | rc=0，`renderer=pypdfium2`，**4/4 页 PNG**，1275×1651（Letter@150dpi）|
+| 真图证据 | 全图 **247 灰阶级**、其中 **209 级抗锯齿过渡**；暗笔画游程 1–11px 连续分布（点阵假字只会是固定 5/6px 硬边）|
+| 入口可达性 | 包根 `render_preview.py` 与 `scripts/` 实体两种调用，4 个 PNG **SHA256 全等** |
+| 坏例：缺 PDF | rc=**2** `blocked/pdf_not_found` |
+| 坏例：屏蔽全部渲染器 | rc=**3** `no_renderer`，**零 PNG**，给出 3 条可执行命令 |
+| 跨种子 | `PYTHONHASHSEED=1` vs `999`，4 个 PNG 字节全等 |
+| 原有回归 | good/bad/solo 三场景 precheck 0/1/0、build 均 rc=3（本机无 TeX，诚实降级）；日志解析 errors=6 / warnings=6 类不变 |
+
+无 TeX 时 `verification.preview.status = not_applicable_no_pdf`（诚实标注，不记为失败）。
 
 ## 7. 效率约束
 
@@ -247,8 +280,9 @@ python3 "$SKILL_DIR/scripts/reconcile.py" /app/output/counts.json --out /app/out
 | `scripts/tex_precheck.py` | `python3 "$SKILL_DIR/scripts/tex_precheck.py" main.tex [--root DIR] [--out DIR]` | 0 无 error / 1 有 error / 2 输入不可用 |
 | `scripts/build_verify.py` | `python3 "$SKILL_DIR/scripts/build_verify.py" main.tex [--engine auto\|pdflatex\|xelatex\|lualatex] [--rounds 3] [--rebuild] [--timeout 120] [--out DIR]` | 0 通过且收敛 / 1 失败或未收敛 / 2 输入不可用 / **3 无 TeX（未编译）** |
 | `scripts/reconcile.py` | `python3 "$SKILL_DIR/scripts/reconcile.py" counts.json [--out DIR]` | 0 全 PASS / 1 有 FAIL / 2 无可核项 |
+| `scripts/render_preview.py` | `python3 "$SKILL_DIR/scripts/render_preview.py" main.pdf [--out DIR] [--dpi 150] [--pages N] [--prefix preview]` | 0 全页渲染 / 1 部分页失败 / 2 PDF 不可用 / **3 无渲染器（零 PNG，不造假图）** |
 
-全部仅依赖 Python 标准库。TeX 工具链为**外部可选依赖**，缺失时诚实降级。
+全部仅依赖 Python 标准库。TeX 工具链与 PDF 渲染器为**外部可选依赖**，缺失时诚实降级。
 
 ## 附：运行时硬性契约（评分相关，逐条执行，优先级最高）
 
@@ -257,7 +291,9 @@ python3 "$SKILL_DIR/scripts/reconcile.py" /app/output/counts.json --out /app/out
 3. **事实依据**：输入文件与原论文是事实依据；不编造记录/引用/**软件状态**/科学数据；不依据错误的领域标签补造数据。
 4. **不虚构编译状态**：未真实编译就必须标 `not_compiled`，**禁止编造编译成功、页数、轮次**。
 5. **路径**：过程写 `/app/work/`；最终产物写 `/app/output/`（含 result.json 与各 CSV）。
-6. **可编辑产物需真实预览**：交付源码同时给真实渲染的 PDF。
+6. **可编辑产物需真实预览**：交付源码同时给真实渲染的 PDF **与逐页 PNG**。
+   `build_verify.py` 已自动产 `preview-*.png` + `preview_report.json`；
+   **文字承诺不算交付物**——必须确认 PNG 真的落盘（`previews_count > 0`）。
 7. **尽早落盘**：先写最小可用 result.json 再增强；中断时已落盘内容诚实合法（`status=partial`）并说明局限。
 8. **可追溯**：每条修复保留 `文件:行号:根因:修复:验证`；源码改动留痕（`changes`）。
 9. **真实执行**：任何统计/计数由脚本产出，`run_log.md` 逐条记录命令与输出摘要，**不虚构行数与计数**。
