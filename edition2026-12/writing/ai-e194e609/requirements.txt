@@ -1,0 +1,13 @@
+# faithful-rewrite-editor 依赖说明
+#
+# **零第三方依赖**。全部处理只用 Python 标准库：
+#   zipfile, xml.etree.ElementTree, json, re, os, sys, hashlib, unicodedata,
+#   subprocess, tempfile, shutil
+#
+# 为什么不依赖 python-docx：
+#   本题运行环境 resources 未声明 python-docx，不能赌它存在。
+#   .docx 就是 zip + OOXML，标准库足以读出正文、表格、黄色高亮
+#   （w:highlight 与 w:shd 两种写法）、原生批注（commentRangeStart/End）
+#   与文档编辑保护（word/settings.xml 的 w:documentProtection）。
+#
+# 自测同样零依赖（造 .docx 也是手写 OOXML zip）。
