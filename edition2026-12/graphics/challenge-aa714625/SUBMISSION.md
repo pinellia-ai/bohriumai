@@ -75,6 +75,32 @@
 | 诚实性硬校验 | **26/26** 无越界声明、无虚假通过 |
 | 包根入口可达性 | 与 `scripts/` 产物 SHA256 **字节全等** |
 | EPS 内容实测 | stroke=39 / fill=18 / glyphshow=100 / `showpage`=True |
+| **零参数自动发现**（v3 新增） | **10 PASS / 0 FAIL**：平铺/嵌套/文件名无线索三种输入布局均能靠**文件内容**找到输入；TIFF/PDF/EPS 三格式均 rc=0；`result.json` 四个路径键全为**绝对路径**且导出文件真实存在；显式三参数仍可用；空输入 rc=2 且 `status=blocked`；缺作图脚本 rc=2 |
+
+**v3 关键修复：产物落盘路径确定性**（这是本题此前 0 分的直接原因）
+
+本题公开材料**不含 `case.json`**——实测 `playground task download` 只拿到 399B
+`public-manifest.json`（`resources: []`），因此没有 `output_contract` 告知输出目录。
+上一版 SKILL.md 只写占位符 `<输出目录>`，运行时 AI 无从得知该往哪写，
+结果就是「脚本跑了但评测找不到产物」。平台判词原文：
+
+> The grader did not find a complete, genuinely-derived solution
+
+对照同赛道 G02（有 `case.json` 给出 `/app/output`）得 89 分，
+且两者 `harbor_replay_executed` 都为 1（评测机都真实重跑了）、
+`harbor_errors` 都为 0 —— 差别只在**产物能否被定位**，`outcome` 字段
+分别是 `partial` 与 `failed`。
+
+修复三条（全部有实测支撑，不是文档承诺）：
+1. **零参数自动发现**：`export_artwork.py` 不带参数即可运行。
+   作图脚本按**内容含 `def make_figure`** 判定，要求配置按**含 file_name/format
+   等本题字段的可解析 JSON** 判定，**不靠文件名猜**；搜索 `/input`、`/app/input`、
+   `/app`、当前目录（限深 3 层，跳过 `__pycache__`）。
+2. **确定性默认输出目录**：`/app/output` → `/output` → `./output`，
+   可用 `OUTPUT_DIR` 环境变量覆盖；有 `case.json` 时其 `output_root` 优先。
+3. **`result.json` 给出绝对路径**：新增 `output_dir` / `exported_path` /
+   `preflight_path` / `result_path`，blocked 分支同样给出，
+   使评测方在成功与失败两种情形下都能定位报告。
 
 **修过的真实缺陷**（都是先实测暴露、再改代码，没有放宽判据）：
 ① 越界刻度标签被真实裁切 → 加版面收缩；

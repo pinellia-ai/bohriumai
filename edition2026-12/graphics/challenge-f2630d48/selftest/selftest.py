@@ -9,6 +9,7 @@
   2 批量跑 + 退出码分层 + 契约 + 第三方逐像素复核（run_all.py）
   3 保护区/非文字图元 + 粗框套箭头探针 + 跨种子 + 文字逐字（invariance_test.py）
   4 独立审计器：正例零误报 + 18 项篡改全检出 + 边界（audit_test.py）
+  5 零参数自动发现 + 绝对路径 + 空输入分层（autodiscover_test.py）
 
 注意：场景与产物默认生成在**包外临时目录**，不污染提交包
 （提交包只收文本文件，不得含 png/pdf）。
@@ -29,7 +30,8 @@ def main():
         work = sys.argv[sys.argv.index('--work') + 1]
         os.makedirs(work, exist_ok=True)
     tmp = work or tempfile.mkdtemp(prefix='g04_selftest_')
-    for f in ('make_demo.py', 'run_all.py', 'invariance_test.py', 'audit_test.py'):
+    for f in ('make_demo.py', 'run_all.py', 'invariance_test.py', 'audit_test.py',
+              'autodiscover_test.py'):
         shutil.copy(os.path.join(HERE, f), os.path.join(tmp, f))
     # 脚本被复制到包外后 HERE 变了，需把包根定位改写成真实包根绝对路径。
     # 通用替换：任何 os.path.join(HERE, '..'[, 'scripts'[, 'xxx.py']]) 都重定向。
@@ -40,7 +42,8 @@ def main():
         return repr(os.path.join(pkg, *tail))
 
     pat = (r"os\.path\.join\(HERE, '\.\.'(?:, '([^']+)')?(?:, '([^']+)')?\)")
-    for f in ('run_all.py', 'invariance_test.py', 'audit_test.py'):
+    for f in ('run_all.py', 'invariance_test.py', 'audit_test.py',
+              'autodiscover_test.py'):
         p = os.path.join(tmp, f)
         s = open(p, encoding='utf-8').read()
         s = re.sub(pat, _fix, s)
@@ -49,7 +52,8 @@ def main():
     steps = [('生成场景', 'make_demo.py'),
              ('批量跑 + 退出码 + 契约 + 第三方逐像素复核', 'run_all.py'),
              ('保护区/图元 + 箭头探针 + 跨种子 + 文字逐字', 'invariance_test.py'),
-             ('独立审计器 + 篡改检出 + 边界', 'audit_test.py')]
+             ('独立审计器 + 篡改检出 + 边界', 'audit_test.py'),
+             ('零参数自动发现 + 绝对路径 + 空输入分层', 'autodiscover_test.py')]
     failed = []
     for title, script in steps:
         print('\n===== %s =====' % title)

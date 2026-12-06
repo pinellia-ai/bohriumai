@@ -15,15 +15,37 @@ done
 ls "$SKILL_DIR" "$SKILL_DIR/scripts"
 ```
 
-包根与 `scripts/` 都有同名入口，二者产物字节全等，任选其一：
+包根与 `scripts/` 都有同名入口，二者产物字节全等，任选其一。
+
+### 最省事且最稳的调用方式：**零参数自动发现**
 
 ```bash
-python3 "$SKILL_DIR/export_artwork.py" <要求.json> <作图脚本.py> <输出目录>
-python3 "$SKILL_DIR/audit_preflight.py" <输出目录> --json <输出目录>/audit.json
+python3 "$SKILL_DIR/export_artwork.py"
 ```
+
+脚本会自己在 `/input`、`/app/input`、`/app`、当前目录下找输入
+（作图脚本按**文件内容含 `def make_figure`** 判定，要求配置按**含 file_name/format
+等本题字段的可解析 JSON** 判定，不靠文件名猜），并把产物写到
+**`/app/output`**（不可写时依次退 `/output`、`./output`）。
+
+**为什么推荐零参数**：本题公开材料**不含 `case.json`**（实测下载只有 399B
+`public-manifest.json`，`resources: []`），所以没有 `output_contract` 告知输出路径。
+此时**必须用确定性的默认目录**，否则会出现"脚本跑了但评测找不到产物"。
+可用环境变量 `OUTPUT_DIR` 覆盖。
+
+### 显式三参数（题面规定的调用形式，同样支持）
+
+```bash
+python3 "$SKILL_DIR/export_artwork.py" <要求.json> <作图脚本.py> /app/output
+python3 "$SKILL_DIR/audit_preflight.py" /app/output --json /app/output/audit.json
+```
+
+**输出目录一律优先 `/app/output`**（Harbor `workdir=/app`）。
+产物必须真实落盘：`<file_name 指定的图文件>` + `preflight.json` + `result.json`。
 
 **若存在 `case.json`，先读它的 `output_contract`**，把必需字段原样落进 `result.json`
 （脚本已自动读取并映射，见 `load_case_json`）。契约优先于本文档的默认字段名。
+没有 `case.json` 时按上述默认目录与默认字段名落盘，**不要因为读不到 case.json 就停下**。
 
 ## Step 0.5：工具链探测（脚本自动做，结果写进 preflight.tool_probe）
 

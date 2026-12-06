@@ -15,13 +15,33 @@ ls "$SKILL_DIR" "$SKILL_DIR/scripts"
 cat /input/case.json          # 必读：case_id 与 output_contract
 ```
 
-包根与 `scripts/` 都有同名入口，产物字节全等：
+包根与 `scripts/` 都有同名入口，产物字节全等。
+
+### 最省事且最稳的调用方式：**零参数自动发现**
 
 ```bash
-python3 "$SKILL_DIR/fix_labels.py" <edits.json> <original.png> <输出目录> \
+python3 "$SKILL_DIR/fix_labels.py"
+```
+
+脚本自己在 `/input`、`/app/input`、`/app`、当前目录（限深 3 层）里找输入：
+原图按 **PNG 文件头**判定（名字含 `original`/`current` 的优先），
+修正清单按 **JSON 含 edits/labels/old/new 等本题字段**判定，
+`font_rules` / `terms` 同样按内容识别，**不靠文件名猜**。
+产物写到 **`/app/output`**（不可写时依次退 `/output`、`./output`），
+可用环境变量 `OUTPUT_DIR` 覆盖。
+
+**为什么推荐零参数**：若运行环境没有 `case.json`，就没有 `output_contract`
+告知输出路径。此时**必须用确定性默认目录**，否则会"脚本跑了但评测找不到产物"。
+`result.json` 里同时给出 `output_dir` / `figure_path` / `labels_check_path` /
+`result_path` 四个**绝对路径**，blocked 时也给，便于定位报告。
+
+### 显式参数（同样支持）
+
+```bash
+python3 "$SKILL_DIR/fix_labels.py" <edits.json> <original.png> /app/output \
         [--font-rules font_rules.json] [--terms terms.json] [--lang zh|en|bilingual]
-python3 "$SKILL_DIR/audit_labels.py" <输出目录> \
-        --original <original.png> --edits <edits.json> --json <输出目录>/audit.json
+python3 "$SKILL_DIR/audit_labels.py" /app/output \
+        --original <original.png> --edits <edits.json> --json /app/output/audit.json
 ```
 
 **契约优先**：`case.json` 的 `output_contract` 定义必需文件。

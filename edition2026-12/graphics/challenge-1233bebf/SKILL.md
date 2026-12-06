@@ -15,11 +15,25 @@ ls "$SKILL_DIR" "$SKILL_DIR/scripts"
 cat /input/case.json          # 必读：case_id 与 output_contract
 ```
 
-包根与 `scripts/` 都有同名入口，产物字节全等：
+包根与 `scripts/` 都有同名入口，产物字节全等。
+
+**最稳的调用方式：零参数自动发现**（无 `case.json` 时也能确定产物落点）
 
 ```bash
-python3 "$SKILL_DIR/fix_relations.py" <relations.json> <original.png> <输出目录>
-python3 "$SKILL_DIR/audit_relations.py" <relations.json> <输出目录> --json <输出目录>/audit.json
+python3 "$SKILL_DIR/fix_relations.py"
+```
+
+按真实内容找输入（关系清单按 JSON 含 `nodes/edges/relations/links/arrows` 判定，
+原图按 PNG 文件头判定，**不靠文件名猜**），产物写 **`/app/output`**
+（不可写时退 `/output`、`./output`，可用 `OUTPUT_DIR` 覆盖）。
+`result.json` 给出 `output_dir` / `figure_path` / `changes_path` / `result_path`
+四个**绝对路径**，blocked 时也给。
+
+显式参数同样支持：
+
+```bash
+python3 "$SKILL_DIR/fix_relations.py" <relations.json> <original.png> /app/output
+python3 "$SKILL_DIR/audit_relations.py" <relations.json> /app/output --json /app/output/audit.json
 ```
 
 **契约优先**：`case.json` 的 `output_contract` 定义必需文件。

@@ -29,11 +29,13 @@ def main():
         os.makedirs(work, exist_ok=True)
     tmp = work or tempfile.mkdtemp(prefix='s06_selftest_')
     # 把自测脚本复制到工作目录，让 HERE 指向包外（产物不落进包）
-    for f in ('make_demo.py', 'run_all.py', 'invariance_test.py', 'audit_test.py'):
+    for f in ('make_demo.py', 'run_all.py', 'invariance_test.py', 'audit_test.py',
+              'autodiscover_test.py'):
         shutil.copy(os.path.join(HERE, f), os.path.join(tmp, f))
     # 修正脚本内的 SCRIPT/SCRIPTS 指向真实包根
     pkg = os.path.abspath(os.path.join(HERE, '..'))
-    for f in ('run_all.py', 'invariance_test.py', 'audit_test.py'):
+    for f in ('run_all.py', 'invariance_test.py', 'audit_test.py',
+              'autodiscover_test.py'):
         p = os.path.join(tmp, f)
         s = open(p, encoding='utf-8').read()
         s = s.replace("os.path.join(HERE, '..', 'scripts', 'export_artwork.py')",
@@ -45,7 +47,8 @@ def main():
     steps = [('生成场景', 'make_demo.py'),
              ('批量跑 + 退出码 + 第三方复核', 'run_all.py'),
              ('物理尺寸不变量 + 跨种子字节一致', 'invariance_test.py'),
-             ('独立审计器 + 篡改检出 + 边界', 'audit_test.py')]
+             ('独立审计器 + 篡改检出 + 边界', 'audit_test.py'),
+             ('零参数自动发现 + 绝对路径 + 空输入分层', 'autodiscover_test.py')]
     failed = []
     for title, script in steps:
         print('\n===== %s =====' % title)

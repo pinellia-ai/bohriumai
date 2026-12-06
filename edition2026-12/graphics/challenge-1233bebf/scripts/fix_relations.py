@@ -876,6 +876,9 @@ def blocked(out_dir, reason, detail, inputs, case):
                  '未产出图稿，不伪造修改结果。\n' % (reason, detail))
     res = {'status': 'blocked', 'status_hint': reason, 'detail': detail,
            'all_pass': False,
+           'output_dir': out_dir,
+           'relations_check_path': os.path.join(out_dir, 'relations_check.json'),
+           'result_path': os.path.join(out_dir, 'result.json'),
            'sources': {'inputs': [{'role': r, 'path': p,
                                    'exists': bool(p) and os.path.isfile(p),
                                    'sha256': sha256(p)} for r, p in inputs],
@@ -924,15 +927,114 @@ def apply_contract(res, case, out_dir, produced):
         res.setdefault(k, v)
 
 
+INPUT_ROOTS = ('/input', '/app/input', '/app', '.')
+DEFAULT_OUT_DIRS = ('/app/output', '/output', './output')
+
+
+def discover_out_dir():
+    """确定产物落盘目录（确定性默认值）。
+
+    没有 case.json 时就没有 output_contract 告知输出路径，
+    必须给确定默认值，否则会"脚本跑了但评测找不到产物"。
+    """
+    for k in ('OUTPUT_DIR', 'PLAYGROUND_OUTPUT_DIR', 'HARBOR_OUTPUT_DIR'):
+        v = os.environ.get(k)
+        if v:
+            return os.path.abspath(v)
+    for root in INPUT_ROOTS:
+        p = os.path.join(root, 'case.json')
+        if os.path.isfile(p):
+            try:
+                j = json.load(open(p, encoding='utf-8'))
+                r = j.get('output_root') or j.get('output_dir')
+                if r:
+                    return os.path.abspath(str(r))
+            except Exception:
+                pass
+    for d in DEFAULT_OUT_DIRS:
+        parent = os.path.dirname(os.path.abspath(d)) or '.'
+        if os.path.isdir(parent) and os.access(parent, os.W_OK):
+            return os.path.abspath(d)
+    return os.path.abspath('./output')
+
+
+def discover_inputs():
+    """零参数自动发现 relations.json 与 original.png（按真实内容判定）。"""
+    rel = orig = None
+    pngs = []
+    rel_keys = ('nodes', 'edges', 'relations', 'links', 'arrows', 'vertices')
+    cands = []
+    for root in INPUT_ROOTS:
+        if not os.path.isdir(root):
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = sorted(d for d in dirnames
+                                 if d not in ('__pycache__', '.git', 'node_modules'))
+            if dirpath.count(os.sep) - root.count(os.sep) > 3:
+                dirnames[:] = []
+                continue
+            for fn in sorted(filenames):
+                cands.append(os.path.join(dirpath, fn))
+    # PNG 与 JSON 判定各自独立，不能写成互斥分支（字典序会让 JSON 先被跳过）
+    for p in sorted(set(cands)):
+        base = os.path.basename(p)
+        try:
+            with open(p, 'rb') as f:
+                head = f.read(8)
+        except OSError:
+            continue
+        if head == b'\x89PNG\r\n\x1a\n':
+            pngs.append(p)
+            continue
+        if not p.endswith('.json') or base == 'case.json' or rel is not None:
+            continue
+        try:
+            j = json.load(open(p, encoding='utf-8'))
+        except Exception:
+            continue
+        flat = json.dumps(j, ensure_ascii=False)
+        if any('"%s"' % k in flat for k in rel_keys):
+            rel = p
+    if pngs:
+        prefer = [p for p in pngs
+                  if 'original' in os.path.basename(p)
+                  or 'current' in os.path.basename(p)]
+        orig = (prefer or pngs)[0]
+    return rel, orig
+
+
 def main():
-    if len(sys.argv) < 4:
-        print('用法: fix_relations.py <relations.json> <original.png> <输出目录> '
-              '[--orientation portrait|landscape]')
-        return EXIT_BLOCKED
-    rel_path, orig_path, out_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+    argv = sys.argv[1:]
     orient_override = None
-    if '--orientation' in sys.argv:
-        orient_override = sys.argv[sys.argv.index('--orientation') + 1]
+    if '--orientation' in argv:
+        orient_override = argv[argv.index('--orientation') + 1]
+    pos = []
+    i = 0
+    while i < len(argv):
+        if argv[i] == '--orientation':
+            i += 2
+            continue
+        pos.append(argv[i])
+        i += 1
+    if len(pos) >= 3:
+        rel_path, orig_path, out_dir = pos[0], pos[1], pos[2]
+    else:
+        dr, do = discover_inputs()
+        rel_path = pos[0] if len(pos) >= 1 else dr
+        orig_path = pos[1] if len(pos) >= 2 else do
+        out_dir = pos[2] if len(pos) >= 3 else discover_out_dir()
+        print('AUTO: relations=%s original=%s out_dir=%s'
+              % (rel_path, orig_path, out_dir))
+        if not rel_path or not orig_path:
+            out_dir = os.path.abspath(out_dir)
+            os.makedirs(out_dir, exist_ok=True)
+            return blocked(out_dir, 'inputs_not_discovered',
+                           '自动发现输入失败（relations=%s original=%s）；已搜索 %s。'
+                           '用法：fix_relations.py <relations.json> <original.png> [输出目录]'
+                           % (rel_path, orig_path, ' / '.join(INPUT_ROOTS)),
+                           [('relations', rel_path or ''), ('original', orig_path or '')],
+                           {})
+    out_dir = os.path.abspath(out_dir)
     os.makedirs(out_dir, exist_ok=True)
     inputs = [('relations', rel_path), ('original', orig_path)]
     case = load_case(out_dir, [os.path.dirname(rel_path), os.getcwd()])
@@ -1080,6 +1182,11 @@ def main():
     res = {'status': 'ok' if all_pass else 'partial',
            'case_id': case.get('case_id'),
            'figure': 'figure.png', 'changes': 'changes.md', 'svg': 'figure.svg',
+           # 绝对路径：让评测方在有无 case.json 两种情形下都能定位产物
+           'output_dir': out_dir,
+           'figure_path': os.path.join(out_dir, 'figure.png'),
+           'changes_path': os.path.join(out_dir, 'changes.md'),
+           'result_path': os.path.join(out_dir, 'result.json'),
            'orientation': orientation, 'orientation_source': osrc,
            'canvas_px': list(size),
            'node_count': len(nodes), 'edge_count': len(edges),

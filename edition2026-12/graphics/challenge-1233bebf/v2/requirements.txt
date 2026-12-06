@@ -1,0 +1,6 @@
+# 可选增强（探测到才用，失败即降级）
+# matplotlib：真字体真抗锯齿渲染 PNG（首选）
+matplotlib>=3.5
+# Pillow：PNG 渲染兜底 + 重开真实 PNG 读像素做自检与审计
+Pillow>=9.0
+# 说明：figure.svg 与 layout.json 由纯标准库产出，两者都缺失时如实 blocked，不画占位图
