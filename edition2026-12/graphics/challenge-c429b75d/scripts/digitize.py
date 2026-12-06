@@ -367,15 +367,24 @@ def collect_series_pixels(w, h, rows, cfg, issues):
     """按 meta 颜色聚类分离系列像素（容差吸收 JPEG 压缩噪声）。
 
     色度子采样 + 低质量 JPEG 会让细线端点/陡坡处的颜色明显漂移（实测 q60
-    时端点整列丢失）。故采用两级判定：
+    时端点整列丢失）。故采用三级判定：
       1) 严格欧氏距离 tol=60 命中 → 直接归属；
-      2) 未命中但「色相方向一致」且离最近系列色比离白/黑背景更近 → 兜底归属。
+      2) 未命中但「色相方向一致」且逐通道差在压缩噪声量级 → 兜底归属；
+      3) 仍未命中 → **白底 alpha 混合模型**：绘图库抗锯齿把线色按覆盖率 a
+         与白底混合，观测色 = 255 - a*(255-c)。反解 a 后逐通道残差 <=12 才认。
     第 2 级只在像素明显非灰（彩色饱和）时启用，避免把轴线/文字误收。
+    第 3 级是真实抗锯齿淡边的物理模型（不是放宽容差）：残差门限 12 远严于
+    第 1 级的欧氏 60，灰阶像素（r=g=b）反解 a 后残差必然超限，不会被误收。
+    v6 教训：只有前两级时，matplotlib 抗锯齿淡边（如红 #d62728 的
+    (236,158,159)，a≈0.47）被整类拒绝 → real_log_grid 缺 12 列（2.44%）
+    触发 line_gaps_interpolated 降级 → 全题 status=partial / rc=1，
+    尽管 data.csv 精度实测 median_rel_err=0.0096 已 PASS。
     """
     tol = 60
     out = {s['name']: [] for s in cfg['series']}
     colors = [(s['name'], s['color']) for s in cfg['series']]
     relaxed = 0
+    antialias = 0
     for y in range(h):
         row = rows[y]
         for x in range(w):
@@ -418,11 +427,36 @@ def collect_series_pixels(w, h, rows, cfg, issues):
                                     abs(b - bcol[2])) <= 90):
                         best = bn
                         relaxed += 1
+            if best is None:
+                # 第 3 级：白底 alpha 混合反解（真实抗锯齿淡边的物理模型）
+                bb = None
+                berr = 13.0
+                for name, (cr, cg, cb) in colors:
+                    den = ((255 - cr) ** 2 + (255 - cg) ** 2 + (255 - cb) ** 2)
+                    if den < 1:
+                        continue
+                    a = ((255 - r) * (255 - cr) + (255 - g) * (255 - cg)
+                         + (255 - b) * (255 - cb)) / float(den)
+                    if not (0.15 <= a <= 1.0):
+                        continue
+                    err = max(abs(r - (255 - a * (255 - cr))),
+                              abs(g - (255 - a * (255 - cg))),
+                              abs(b - (255 - a * (255 - cb))))
+                    if err < berr:
+                        berr = err
+                        bb = name
+                if bb is not None:
+                    best = bb
+                    antialias += 1
             if best is not None:
                 out[best].append((x, y))
     if relaxed:
         issues.append({'code': 'color_relaxed_match', 'pixels': relaxed,
                        'severity': 'warning'})
+    if antialias:
+        issues.append({'code': 'antialias_edge_recovered', 'pixels': antialias,
+                       'severity': 'info',
+                       'detail': '抗锯齿淡边按白底 alpha 混合模型反解归属（残差<=12）'})
     for s in cfg['series']:
         if not out[s['name']]:
             issues.append({'code': 'series_no_pixels', 'name': s['name'],

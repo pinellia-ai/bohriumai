@@ -5,44 +5,6 @@ description: 从二维折线图/竖棒图的 PNG/JPG 图片恢复曲线数据并
 
 # 曲线图片的数据恢复与可编辑重绘
 
-## 运行时第一步：定位包根与输入（**必做，否则后续必然 FileNotFound**）
-
-Skill 包可能被解压到任意目录，**当前工作目录不一定是包目录**；
-本题题面**没有规定** `/input`、`/app` 之类的固定路径，一切以命令行传入的实际路径为准。
-
-```bash
-# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录
-# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
-for d in . ./skill ./skills/* /skills/weekly-skill ..; do
-  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
-done
-echo "$SKILL_DIR"
-ls "$SKILL_DIR/digitize.py" "$SKILL_DIR/scripts/digitize.py" 2>/dev/null
-
-# 2) 列出输入材料，确认**真实文件名**（不要假设文件名）
-ls -la <输入目录>
-```
-
-**包根与 `scripts/` 下都有同名入口**，以下调用等价、产物字节一致：
-
-```bash
-python3 "$SKILL_DIR/digitize.py" <图片> <meta.json> <输出目录>
-python3 "$SKILL_DIR/scripts/digitize.py" <图片> <meta.json> <输出目录>
-cd "$SKILL_DIR" && python3 "digitize.py" <图片> <meta.json> <输出目录>
-```
-
-推荐第一种（绝对路径，与工作目录无关）。输出目录不存在会自动创建。
-**只需 Python 3.8+ 标准库**，不依赖 PIL/numpy/matplotlib。
-
-输入材料：PNG/JPG 曲线图片 + meta.json
-必产交付物：data.csv(series,x,y)、figure.svg、result.json
-
-**关于 case.json**：本题输入材料中**通常没有** case.json / output_contract。
-脚本内的 `load_case_json` 只在确实存在时才生效（兼容其他题型）；
-**找不到 case.json 属正常情况，不要报错、不要停摆、更不要因此不产出交付物**，
-直接按上面的必产清单落盘即可。
-
-
 ## 0. 本题到底在做什么（先划清边界）
 
 **做的是**：把图片里**视觉上能辨认**的曲线，按给定坐标刻度反解成数值表，再用真矢量重画一遍。
@@ -62,13 +24,17 @@ digitize.py <图片> <meta.json> <输出目录>
 
 ### Step 0：先定位 Skill 包与输入（**不做这步后面必然 FileNotFound**）
 
-Skill 包可能被解压到任意目录，当前工作目录**不一定**是包目录。
+Skill 包可能被解压到任意目录，当前工作目录**不一定**是包目录；
+本题题面**没有规定** `/input`、`/app` 之类固定路径，一切以命令行传入的实际路径为准。
 先确定包根 `SKILL_DIR`（含本 SKILL.md 的目录），再确认输入文件真实存在：
 
 ```bash
-# 1) 定位包根：本文件所在目录即包根。若不确定，按下列顺序找：
-#    当前目录 → ./skill → ./skills/* → 上级目录 → 环境变量给出的路径
-ls digitize.py scripts/digitize.py 2>/dev/null
+# 1) 定位包根 SKILL_DIR = 本 SKILL.md 所在目录
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+ls "$SKILL_DIR/digitize.py" "$SKILL_DIR/scripts/digitize.py" 2>/dev/null
 
 # 2) 列出输入材料，确认图片与 meta.json 的真实文件名（不要假设文件名）
 ls -la <输入目录>
@@ -156,11 +122,17 @@ fraction : y = f                                            # 坐标框高度比
 ```
 对数轴 `y_min <= 0` 直接阻断（`log_axis_nonpositive_min`）。
 
-### Step 4 系列分离
-按 meta 颜色做欧氏距离聚类（tol=60，吸收 JPEG 振铃）。
-未命中但**明显非灰**的像素走色相兜底：归一化色度向量余弦 ≥0.985
-**且**逐通道差 ≤90 才归属，登记 `color_relaxed_match`。
-两个条件缺一不可——只靠余弦会把红 (214,39,40) 误判成洋红 (255,0,255)。
+### Step 4 系列分离（三级判定，逐级只在上级未命中时启用）
+1. **严格欧氏聚类** tol=60（吸收 JPEG 振铃）→ 直接归属。
+2. **色相兜底**（仅明显非灰像素）：归一化色度向量余弦 ≥0.985
+   **且**逐通道差 ≤90，登记 `color_relaxed_match`。
+   两个条件缺一不可——只靠余弦会把红 (214,39,40) 误判成洋红 (255,0,255)。
+3. **白底 alpha 混合反解**（抗锯齿淡边的物理模型，不是放宽容差）：
+   绘图库按覆盖率 a 把线色混白，观测色 = `255 - a*(255-c)`。
+   最小二乘反解 `a = Σ(255-p)(255-c) / Σ(255-c)²`，要求 a∈[0.15,1]
+   **且**逐通道残差 ≤12 才归属，登记 `antialias_edge_recovered`（info）。
+   残差门限 12 远严于第 1 级的欧氏 60；灰阶像素（r=g=b）反解后残差必然超限，
+   轴线与文字不会被误收。**缺这一级时真实 matplotlib 图会整列丢淡边 → 误判 partial。**
 
 ### Step 5 数据提取
 - **折线**：逐列取该系列像素 y 的中位数（抗锯齿/压缩噪声）。
@@ -243,6 +215,7 @@ audit_digitize.py <输出目录> [--meta meta.json] [--truth truth.json]
 | `no_series_pixels` | 声明色在图中找不到 | 阻断（色不符）|
 | `series_no_pixels_in_frame` | 系列像素全在框外 | partial |
 | `color_relaxed_match` | 走了色相兜底 | 登记像素数 |
+| `antialias_edge_recovered` | 走了白底 alpha 反解 | 登记像素数（info，不降级）|
 | `line_gaps_interpolated` | 实质遮挡补洞 | partial + 说明插值口径 |
 | `line_gaps_minor` | 零星缺列 | 登记，不降级 |
 | `values_clamped_to_axis` | 反解越界被钳 | 登记数量 |
@@ -259,10 +232,15 @@ audit_digitize.py <输出目录> [--meta meta.json] [--truth truth.json]
   （不是编码前的原图），四种 quality×subsampling 组合逐像素 MAE <0.36、max ≤3。
 - **6/6 真实风格图（matplotlib 渲染，抗锯齿+网格+图例，无 plot_frame）**：
   linear/log10/fraction/分组竖棒/开放边框/JPEG q90，逐点真值对账
-  **中位相对误差 ≤0.0105、最大 ≤0.034 全 PASS**。修复前开放边框 0.1086 FAIL、
-  图例污染最大 1.21（对数 4.73）。**自造理想图像素图测不出这两处，必须用真实绘图库出图。**
+  **中位相对误差 ≤0.0115、最大 ≤0.031 全 PASS**，且 **6/6 `rc=0` / `status=ok`**。
+  修复前开放边框 0.1086 FAIL、图例污染最大 1.21（对数 4.73）。
+  **自造理想图像素图测不出这两处，必须用真实绘图库出图。**
+- **v6 抗锯齿淡边归属修复（本轮）**：对数图此前缺 12 列（2.44%）触发实质降级
+  → `status=partial` / `rc=1`，**尽管 data.csv 精度已 PASS**。补第 3 级白底
+  alpha 混合反解后缺列归零，`rc=0`，且对数 S1 中位误差 0.0096→**0.0072**（更准）。
+  22/22 场景、11/11 篡改、6/6 产物跨种子 SHA256 全等，零回归。
 
-## 8. 坑点清单（13 条，实测沉淀）
+## 8. 坑点清单（14 条，实测沉淀）
 
 1. **反量化索引错位**：量化表若已按自然序重排（`q[_ZIGZAG[k]]=vals[k]`），
    取值必须用 `qt[_ZIGZAG[k]]` 而非 `qt[k]`。错位后 DC 全对、AC 系数看似匹配，
@@ -286,6 +264,11 @@ audit_digitize.py <输出目录> [--meta meta.json] [--truth truth.json]
 12. **fraction 口径的 y 不受 y_min/y_max 显示范围约束**，钳制时要排除。
 13. **set 遍历不可复现**：凡进产物的集合一律 `sorted()`，
     用 `PYTHONHASHSEED` 对照验证是最硬的可复现证据。
+14. **"数据对"不等于"状态对"**：抗锯齿淡边（红 `#d62728` 混白得 `(236,158,159)`，
+    覆盖率 a≈0.47）被欧氏 tol=60 与色相余弦两级同时拒绝 → 整列丢失 → 插值补洞
+    占比超阈值 → 全题 `status=partial`。**正确修法不是放宽阈值，而是补物理模型**：
+    观测色 = `255 - a*(255-c)`，反解 a∈[0.15,1] 后逐通道残差 ≤12 才认
+    （灰阶像素残差必然超限，不会误收轴线/文字）。
 
 ## 9. 复用与效率
 

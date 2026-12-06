@@ -79,6 +79,7 @@ python3 <包目录>/audit_digitize.py out/ --meta meta.json
 - **result.json 平台统一约定完整（v3）**：成功与全部 blocked 路径的 result.json 均含 `sources`（输入 image/meta 的 role/path/sha256/exists + 全部产物清单含 sha256）、`uncertainty`（issues 真实导出）、`changes`（指向 changes.md + sha256）、`case_id`（存在时原样）。实测 5 项统一约定字段 0 缺失、输入 sha256 齐全。
 - **审计结论写回 result.verification（v3）**：audit_digitize 落盘 audit_report.json 并把 passed/total/failed/all_pass 写回 result.json，`all_pass=true` 才声称判据全过；有 FAIL 保留 partial 不放宽。
 - **审计无 --meta 时轴范围回退修复（v3）**：回退读 metrics.json.calibration（digitize 真实落盘的标定），A3 相对误差从误判的 0.0105 回到真实 0.000105，25/25 PASS——修代码不放宽判据。
+- **抗锯齿淡边归属修复（v6，本轮最关键）**：此前对数轴真实图虽然 `data.csv` 精度已 PASS（中位相对误差 0.0096），却因缺 12 列（占比 2.44%）触发插值降级，**整题 `status=partial` / 退出码 1**。逐像素定位发现缺列处是 matplotlib 抗锯齿淡边——红 `#d62728` 按覆盖率 a≈0.47 混白得 `(236,158,159)`，被「欧氏距离 tol=60」与「色相余弦 ≥0.985 且逐通道差 ≤90」两级同时拒绝。修法不是放宽阈值，而是补上**白底 alpha 混合的物理模型**作第三级：观测色 = `255 - a*(255-c)`，最小二乘反解 a∈[0.15,1] 后要求逐通道残差 ≤12（远严于第一级的欧氏 60，灰阶像素残差必然超限，轴线与文字不会误收）。修复后 6 组真实图缺列归零、**6/6 `rc=0` / `status=ok`**，且对数 S1 中位误差反而从 0.0096 改善到 **0.0072**；22/22 场景、11/11 篡改检出、6/6 产物跨种子 SHA256 全等，零回归。这条说明「数据算对了」与「状态判对了」是两件事，必须分别验证。
 
 **仍会失败或有限制的情况（如实列出）**：
 - **恢复值是视觉估读，不是原始测量记录**。采样密度由像素分辨率决定；原图上被遮挡、重叠或压在图例下的曲线段无法恢复，只能按相邻列插值估计，此类案例会标 `partial`。

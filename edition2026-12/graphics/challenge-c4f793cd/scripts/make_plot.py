@@ -780,6 +780,85 @@ def write_png_phys(path, w, h, rows, dpi=DPI):
     return {'width': w, 'height': h, 'dpi': dpi, 'ppm': ppm}
 
 
+def _render_via_matplotlib(svg_path, png_path, W, H):
+    """matplotlib 按 SVG 图元真实重绘（真字体 + 抗锯齿），再重写 pHYs 保证 600dpi。
+
+    SVG 用户单位 = 1/600 in，故 figsize=(W/600, H/600)、dpi=600 时像素尺寸精确等于
+    (W,H)。y 轴翻转以对齐 SVG 向下坐标。字号：用户单位 → pt 需乘 72/600。
+    """
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Rectangle, Circle, Polygon
+    from xrd_common import parse_svg, parse_color, png_pixels
+    doc = parse_svg(svg_path)
+    if doc['errors']:
+        return None
+    fig = plt.figure(figsize=(W / DPI, H / DPI), dpi=DPI)
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, W)
+    ax.set_ylim(H, 0)
+    ax.set_axis_off()
+    fig.patch.set_facecolor('white')
+
+    def col(c, default=None):
+        rgb = parse_color(c) if c else None
+        return ('#%02x%02x%02x' % rgb) if rgb else default
+
+    for r in doc['rects']:
+        xs = [p[0] for p in r['corners']]
+        ys = [p[1] for p in r['corners']]
+        f, s = col(r.get('fill')), col(r.get('stroke'))
+        if f is None and s is None:
+            continue
+        ax.add_patch(Rectangle((min(xs), min(ys)), max(xs) - min(xs), max(ys) - min(ys),
+                               facecolor=f or 'none', edgecolor=s or 'none',
+                               linewidth=(r.get('stroke_width') or 1.0) * 72.0 / DPI,
+                               zorder=1))
+    for ln in doc['lines']:
+        ax.plot([ln['p1'][0], ln['p2'][0]], [ln['p1'][1], ln['p2'][1]],
+                color=col(ln.get('stroke'), '#000000'),
+                linewidth=(ln.get('stroke_width') or 1.0) * 72.0 / DPI,
+                solid_capstyle='butt', zorder=2)
+    for pl in doc['polylines']:
+        pts = pl['points']
+        if len(pts) < 2:
+            continue
+        f, s = col(pl.get('fill')), col(pl.get('stroke'))
+        closed = (abs(pts[0][0] - pts[-1][0]) < 1e-6
+                  and abs(pts[0][1] - pts[-1][1]) < 1e-6)
+        if f and closed:
+            ax.add_patch(Polygon(pts, closed=True, facecolor=f, edgecolor=s or 'none',
+                                 linewidth=(pl.get('stroke_width') or 1.0) * 72.0 / DPI,
+                                 zorder=2))
+        if s:
+            ax.plot([p[0] for p in pts], [p[1] for p in pts], color=s,
+                    linewidth=(pl.get('stroke_width') or 1.0) * 72.0 / DPI,
+                    solid_capstyle='butt', zorder=3)
+    for c in doc['circles']:
+        ax.add_patch(Circle(c['center'], c['r'], facecolor=col(c.get('fill')) or 'none',
+                            edgecolor=col(c.get('stroke')) or 'none',
+                            linewidth=72.0 / DPI, zorder=3))
+    for t in doc['texts']:
+        if not t['text'] or not t['text'].strip():
+            continue
+        anchor = {'middle': 'center', 'end': 'right'}.get(t.get('anchor'), 'left')
+        ax.text(t['x'], t['y'], t['text'], color=col(t.get('fill'), '#000000'),
+                fontsize=max(0.5, (t.get('font_size') or 96.0) * 72.0 / DPI),
+                ha=anchor, va='baseline', zorder=4, family='DejaVu Sans')
+    tmp = png_path + '.mpl.png'
+    fig.savefig(tmp, dpi=DPI, facecolor='white')
+    plt.close(fig)
+    px = png_pixels(open(tmp, 'rb').read())
+    os.remove(tmp)
+    if not px:
+        return None
+    w, h, rows = px
+    meta = write_png_phys(png_path, w, h, rows)
+    meta['renderer'] = 'matplotlib_vector_replay'
+    return meta
+
+
 def render_png(svg_path, png_path, issues):
     """优先专业渲染器（若环境存在），否则纯标准库降级光栅化。如实登记。"""
     import shutil
@@ -817,6 +896,15 @@ def render_png(svg_path, png_path, issues):
         except (OSError, subprocess.TimeoutExpired) as e:
             issues.append({'code': 'pro_renderer_failed', 'tool': tool,
                            'detail': str(e)[:200], 'severity': 'warning'})
+    # 真实渲染兜底（matplotlib）：环境声明 scientific-python 时可用。
+    # 点阵降级器画的是 5x7 ASCII 假字，作为 600dpi 出版级位图不可接受。
+    try:
+        meta_m = _render_via_matplotlib(svg_path, png_path, W, H)
+        if meta_m:
+            return meta_m
+    except Exception as e:
+        issues.append({'code': 'matplotlib_render_unavailable',
+                       'detail': str(e)[:200], 'severity': 'warning'})
     # 降级：纯标准库
     from svg_raster import rasterize
     from xrd_common import parse_svg

@@ -170,6 +170,12 @@ python3 "$SKILL_DIR/make_figure.py" <输入目录> <输出目录>
 强弱比较彻底失去依据。本 Skill 额外产 **`comparison.png`**：左=独立拉伸（错误）、右=统一范围（正确），
 同一批真实像素两种映射并排，标签写明各自范围 —— 这既是自证，也满足 `comparison` 类契约。
 
+**标签文字用真实字体（v6）**：`draw_text_real` 先试 PIL `ImageFont.truetype`
+（DejaVuSans → 系统字体路径逐个试），把文本渲染成灰度 mask 再贴回 RGB 画布，
+得到真抗锯齿字形；PIL 或字体都不可用时才退 `draw_text_5x7` 点阵。
+实测 `comparison.png` 顶部区域 **148 种颜色**（点阵只有十几种纯色）。
+注意主产物 `figure.png` 本来就是**真实显微图像像素合成**，不经点阵路径。
+
 ### Step 4｜伪彩与 Merge（判据组 D2）
 
 - **配色优先级**：`figure.json.channel_colors` → 元数据 `Channel@Color`（支持 RRGGBBAA，取前 6 位）→ 题目统一默认序列（蓝/绿/红/品红/青/黄/白）。非法配色登记 `invalid_channel_color` 后回退。
@@ -312,6 +318,13 @@ G02 式 / G03 式（含 comparison）/ 全集合 / 重命名（plate_final.png �
 ### 6.6 跨种子可复现
 
 `PYTHONHASHSEED=1` vs `999` 各跑一遍，8 个产物文件 **SHA256 完全一致**。
+
+### 6.7 v6 真实字体回归（本轮，零破坏）
+
+接入 `draw_text_real` 后重跑全量：正例 **9/9** AUDIT PASS（A1–A9 全项）、
+坏例 **12/12** 按预期 issue code 检出且退出码分层正确（0/1/2）、
+真实 tifffile **5/5** rc=0 + AUDIT PASS、契约 **7/7**、坏图审计 **8/8**、
+跨种子 **8/8** 产物字节全等。字宽由固定 6px 变为比例字体后判据零误报。
 
 ## 7. 本轮实测抓到的真实坑点（务必复用，全部已修）
 

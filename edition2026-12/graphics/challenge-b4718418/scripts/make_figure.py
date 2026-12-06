@@ -957,6 +957,63 @@ _FONT5x7 = {
 }
 
 
+_PIL_FONT_CACHE = {}
+
+
+def _pil_font(px):
+    """真实字体（PIL 可用时）。评测环境声明 scientific-python，PIL 实测可用；
+    点阵 5x7 只作最后兜底——出版级图里的标签不该是块状假字。"""
+    px = max(6, int(px))
+    if px in _PIL_FONT_CACHE:
+        return _PIL_FONT_CACHE[px]
+    f = None
+    try:
+        from PIL import ImageFont
+        for name in ('DejaVuSans.ttf',
+                     '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+                     '/System/Library/Fonts/Supplemental/Arial.ttf'):
+            try:
+                f = ImageFont.truetype(name, px)
+                break
+            except Exception:
+                continue
+    except Exception:
+        f = None
+    _PIL_FONT_CACHE[px] = f
+    return f
+
+
+def draw_text_real(canvas, W, H, x, y, text, color, scale=1):
+    """真实字体优先绘制文本到 RGB 画布；PIL/字体不可用时退点阵。返回末端 x。"""
+    text = str(text)
+    px = 7 * scale
+    font = _pil_font(px)
+    if font is not None:
+        try:
+            from PIL import Image, ImageDraw
+            # 只渲染文本小条带再贴回画布，避免整图转换开销
+            pad = 4
+            tw = int(font.getlength(text)) + pad * 2
+            th = px + pad * 2
+            img = Image.new('RGB', (max(1, tw), max(1, th)), (0, 0, 0))
+            mask = Image.new('L', img.size, 0)
+            ImageDraw.Draw(mask).text((pad, pad), text, font=font, fill=255)
+            for ry in range(img.size[1]):
+                py = y - pad + ry
+                if not (0 <= py < H):
+                    continue
+                for rx in range(img.size[0]):
+                    pxx = x - pad + rx
+                    if not (0 <= pxx < W):
+                        continue
+                    if mask.getpixel((rx, ry)):
+                        canvas[py * W + pxx] = color
+            return x + int(font.getlength(text))
+        except Exception:
+            pass
+    return draw_text_5x7(canvas, W, H, x, y, text, color, scale)
+
+
 def draw_text_5x7(canvas, W, H, x, y, text, color, scale=1):
     """在 RGB 画布上画点阵文本（超出画布自动截断，不抛错）。"""
     cx = x
@@ -1002,10 +1059,10 @@ def build_comparison_png(path, samples_data, ranges, colors, dpi):
     canvas = [(0, 0, 0)] * (W * H)
     white = (255, 255, 255)
     texts = []
-    draw_text_5x7(canvas, W, H, margin, margin, 'DISPLAY RANGE COMPARISON', white, 2)
-    draw_text_5x7(canvas, W, H, margin, margin + 20,
+    draw_text_real(canvas, W, H, margin, margin, 'DISPLAY RANGE COMPARISON', white, 2)
+    draw_text_real(canvas, W, H, margin, margin + 20,
                   'LEFT: PER-SAMPLE STRETCH WRONG', (255, 120, 120), 1)
-    draw_text_5x7(canvas, W, H, margin + col_w + gap, margin + 20,
+    draw_text_real(canvas, W, H, margin + col_w + gap, margin + 20,
                   'RIGHT: SHARED RANGE CORRECT', (120, 255, 120), 1)
     for side in (0, 1):
         x_base = margin + side * (col_w + gap)
@@ -1026,7 +1083,7 @@ def build_comparison_png(path, samples_data, ranges, colors, dpi):
                 for x in range(pw):
                     canvas[cb + x] = small[sb2 + x]
             label = '%s %s [%g,%g]' % (sd['name'], nm, lo, hi)
-            draw_text_5x7(canvas, W, H, x_base, y_base - 10, label, white, 1)
+            draw_text_real(canvas, W, H, x_base, y_base - 10, label, white, 1)
             texts.append({'x': x_base, 'y': y_base - 10, 'text': label})
     info = T.write_png_rgb(path, W, H, rows_of(canvas, W, H), dpi=dpi)
     return {'width_px': W, 'height_px': H, 'dpi': dpi, 'channel': nm,

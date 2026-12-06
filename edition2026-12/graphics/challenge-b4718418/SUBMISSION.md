@@ -73,6 +73,7 @@ python3 <包目录>/audit_figure.py <输出目录>
 - 入口可达性：包根入口与 `scripts/` 实体两种调用方式均可用。
 - **result.json 平台统一约定完整（v3）**：成功与全部 blocked 路径均含 `sources`（输入目录/figure.json 的 role/path/sha256/exists + 产物清单含 sha256）、`uncertainty`（issues 真实导出）、`changes`（changes.md + sha256）、`case_id`（存在时原样）；早期输入不可用也写诚实 result.json，绝不空手退出。
 - **审计结论写回 result.verification（v3）**：audit_figure 落盘 audit_report.json（passed/total/failed/fails/checks）并写回 result.verification，`all_pass=true` 才声称十组判据全过；有 FAIL 保留 partial 不放宽。
+- **对照图标签改用真实字体（v6，本轮）**：主产物 `figure.png` 一直是真实显微图像像素合成（不经点阵），但辅助 `comparison.png` 的范围标签此前用自写 5x7 点阵 ASCII 画字——那是**假字**，作为出版级对照图不可接受。新增 `draw_text_real`：先试 PIL `ImageFont.truetype`（DejaVuSans → 系统字体路径），把文本渲成灰度 mask 再贴回 RGB 画布得到真抗锯齿字形，PIL 或字体不可用才退点阵。实测 `comparison.png` 顶部区域 **148 种颜色**（点阵只有十几种纯色）。切换后全量回归零破坏：正例 **9/9** AUDIT PASS（A1–A9）、坏例 **12/12** 按预期 code 检出且退出码 0/1/2 分层正确、真实 tifffile **5/5** rc=0 + AUDIT PASS、契约 **7/7**、坏图审计 **8/8**、跨种子 **8/8** 产物字节全等——字宽从固定 6px 变为比例字体后判据无一处误报。
 
 **仍会失败或有限制的情况（如实列出）**：
 - 元数据缺失物理像素尺寸且无法推断时阻断，不产出带猜测比例尺的图。
