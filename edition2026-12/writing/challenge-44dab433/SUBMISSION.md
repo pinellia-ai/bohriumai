@@ -31,6 +31,7 @@
 | `scripts/prepare_edit.py` | 零参数发现输入、建包、落 `edit_brief.md` |
 | `scripts/verify_revision.py` | 独立重读原材料核验 → 契约 `result.json` + `changes.md` |
 | `scripts/fidelity_check.py` | 通用保真 F1–F8 |
+| `scripts/provenance.py` | **S 维度证据层**：流程/边界/复用/复现四项实测记录 |
 | `scripts/docx_read.py` | 纯标准库 docx 读取 |
 
 **主要判断规则**
@@ -56,6 +57,24 @@ D3 空泛退让（有态度无具体条件）。
 **新增数值锚定研究记录**：记录里有据的数值被复述不算虚构；
 记录里查不到的 → `numbers_added_ungrounded` critical。
 
+**S 维度：把「实际行为」也做成可核验产物**
+
+题面 **T = 0.4×R + 0.2×V + 0.4×S**，S 按「任务流程 30 / 边界保护 30 /
+输入复用 20 / 复现记录 20」核对**设计与实际行为，各占一半**。
+只在 SKILL.md 写流程 = 只拿「设计」那一半 —— 这是上一版 63.68 分的主要缺口。
+现在 `verify_revision.py` 在**每条退出路径（含 blocked）**都额外落
+`provenance.json` + `PROVENANCE.md`：
+
+| S 项 | 实测判据（不是声称） |
+|---|---|
+| 任务流程 | Step 0–4 每步 executed/not_run/not_needed，看**本次真实产物与核验结论** |
+| 边界保护 | 必保逐条 kept/lost + 按类型统计 + 丢失分句明细，`red_line_triggered` 标 R 封顶 40 |
+| 输入复用 | 零参数发现 + 一条重跑命令 + 无硬编码案例 |
+| 复现记录 | 每个输入文件真实 SHA-256 + 7 个脚本版本哈希 + Python 版本 |
+
+**诚实约束**：未跑记 `not_run`，缺失记 `exists=false`，语义判断记 `null`；
+证据层自身出错只登记 error，绝不拖垮主产物。
+
 **如何复用到新案例**：换 `case.json` 与材料即可，脚本零参数自动发现
 （`/input`、`/app/input`、`/app/environment`、`.`），
 输出目录 `--out` / `--out-dir` / 位置参数三种写法等价。纯标准库，无依赖。
@@ -69,6 +88,17 @@ D3 空泛退让（有态度无具体条件）。
 |---|---|---|
 | `regression_test.py` | 98 | **98/98 PASS** |
 | `invariance_test.py` | 15 | **15/15 PASS** |
+| `provenance_test.py`（S 证据层专项）| 34 | **34/34 PASS** |
+
+三案端到端：
+
+| 案例 | status | 必保保住 | 多余清理 | issues |
+|---|---|---|---|---|
+| C01 | success | 2/2 | 5/5 | 0 |
+| C02 | success | 8/8 | 5/5 | 0 |
+| C03 | success | 5/5 | 4/4 | 0 |
+
+合计必保 **15/15 全保住**、多余 **14/14 全清理**。
 
 - **正例零误报**：三案好改稿 `status=success`，必保项全 pass，零 hard issue。
 - **坏例全检出**：15 个坏例各自触发**对应的**错误码，
@@ -81,6 +111,12 @@ D3 空泛退让（有态度无具体条件）。
   全部落 `result.json`，外层字段齐全。
 - **跨种子字节一致**：`PYTHONHASHSEED=1` vs `999` 产物哈希相同。
 - **输入只读 + 幂等**：原材料字节不变，重跑结果逐字节相同。
+- **S 证据层的两个反例对照**（证明证据不是自报数字）：
+  - **B1 判据真翻转**：删掉一条设计边界 → `boundary_protection.all_kept`
+    由 `True` 翻 `False`，且与正例裁定确实不同。
+  - **B2 哈希真变**：直接改研究记录文件字节 → 证据里的 SHA-256 随之改变，
+    且与现场 `hashlib` 重算值逐字符相同 —— 证明是**真读文件**，不是抄编辑包里的值。
+  - B3 无 `revision.txt` → Step2 记 `not_run`；B4 材料缺失 → `exists=false`、`sha256=null`。
 
 **开发中实际修掉的缺陷**（都是先失败再修，不是事后补说）：
 
@@ -96,6 +132,23 @@ D3 空泛退让（有态度无具体条件）。
 9. 空材料被当正常输入放行（0 句 0 候选仍"成功"）→ 改 blocked。
 10. 测试构造错误两处：坏例替换串不在该案原稿里（生成的"坏例"与原文逐字节相同）、
     跨种子用两个临时目录比哈希（包里含绝对路径）。均已修，并加"坏例必须真改字节"断言。
+
+**本轮（S 维度补强）新修的 3 个真缺陷**，都是先跑失败再修：
+
+11. **幂等性被证据层破坏**（`E_idempotent_result` 由 PASS 转 FAIL，98→97）。
+    `Step3_verify` 原用 `os.path.isfile(result.json)` 判是否执行过，
+    但 result.json 由本次调用自己写出 —— 第二次重跑时它已存在，
+    同一步骤首次记 `not_run`、再次记 `executed`，`n_executed` 从 4 跳到 5。
+    改为看**本次是否真给出核验结论**（`protected_check`/`fidelity_check` 存在，
+    或 `status.code ∈ {success, partial}`）。**修代码，不放宽断言。**
+12. **缺失材料漏报**。`edit_package.materials` 只含**解析成功**的文件，
+    缺失的在 `materials_missing` 里；证据层只遍历 `materials`，
+    于是材料被删仍显示 `all_inputs_hashed=True`。
+    改为两者都登记，缺失记 `exists=false`/`sha256=null`，`n_declared` 取两者之和。
+13. **正常路径绕过统一出口**。`verify()` 末尾原先直接 `write_json`，
+    结果只有异常路径有 provenance、正常路径反而没有；
+    `main()` 的 `no_edit_package` 分支同样绕过。两处都改走 `emit()`，
+    保证 blocked 也有证据（如实记 `not_run`）。
 
 **仍会失败或有限制的情况**
 

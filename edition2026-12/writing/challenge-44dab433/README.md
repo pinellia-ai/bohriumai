@@ -56,8 +56,9 @@ python3 scripts/verify_revision.py       # 核验 → result.json
 | `scripts/prepare_edit.py` | 零参数入口：发现输入 → 建包 → 落人读清单 |
 | `scripts/verify_revision.py` | 独立核验 → 契约 result.json + changes.md |
 | `scripts/fidelity_check.py` | 通用保真 F1–F8（数值/引文/状态/强度/否定/顺序）|
+| `scripts/provenance.py` | **S 维度证据层**：流程/边界/复用/复现四项实测记录 |
 | `scripts/docx_read.py` | 纯标准库 docx 读取（材料为 Word 时）|
-| `selftest/` | 113 项自测，见下 |
+| `selftest/` | 147 项自测，见下 |
 
 根目录同时平铺一份同名脚本，便于 `/skills/weekly-skill/xxx.py` 直接调用。
 
@@ -88,16 +89,51 @@ python3 scripts/verify_revision.py       # 核验 → result.json
 按整句判，删掉其中一条后只要别处还有同类动词就放行。
 现在切到分句，每条独立核验**语义等价组 + 实体宾语 + 数值**。
 
+## S 维度证据（40% 权重的「实际行为」那一半）
+
+题面 **T = 0.4×R + 0.2×V + 0.4×S**，S 按四项核对
+**「设计与实际行为，各占一半」**。只在 SKILL.md 写流程 = 只拿「设计」那一半。
+所以 `verify_revision.py` 在**每条退出路径（含 blocked）**都额外落：
+
+- `provenance.json` —— 四项证据结构化记录，`result.json.provenance` 挂摘要
+- `PROVENANCE.md` —— 人可读版，评审可直接对照
+
+| S 项（权重） | 记什么 | 判据来源 |
+|---|---|---|
+| 任务流程 30 | Step 0–4 每步 `executed`/`not_run`/`not_needed` | **本次真实产物与核验结论**，不看文件是否存在 |
+| 边界保护 30 | 必保逐条 kept/lost + 按类型统计 + 丢失分句明细 | verify 真实结果，`red_line_triggered` 标 R 封顶 40 |
+| 输入复用 20 | 零参数发现 + 一条重跑命令 + 无硬编码案例 | 换任意 case.json 即可复用 |
+| 复现记录 20 | 输入文件路径/字节/**SHA-256** + 7 脚本版本哈希 + Python 版本 | 真实读文件算哈希，缺失材料记 `exists=false` |
+
+独立重建（不重跑核验）：
+
+```bash
+python3 scripts/provenance.py --out output   # 从已有 result.json 重建证据
+```
+
+**诚实约束**：未跑记 `not_run`，缺失记 `exists=false`，语义判断记 `null`。
+证据层自身出错只登记 error，绝不拖垮主产物。
+
 ## 实测结果
 
 ```bash
-python3 selftest/run_all.py
+python3 selftest/run_all.py          # 113 项
+python3 selftest/provenance_test.py  # 34 项（S 证据层专项）
 ```
 
 | 套件 | 项数 | 结果 |
 |---|---|---|
 | `regression_test.py` | 98 | **98/98 PASS** |
 | `invariance_test.py` | 15 | **15/15 PASS** |
+| `provenance_test.py` | 34 | **34/34 PASS** |
+
+三案端到端（真实期刊风格自备样例）：
+
+| 案例 | status | 必保保住 | 多余清理 | issues |
+|---|---|---|---|---|
+| C01 | success | 2/2 | 5/5 | 0 |
+| C02 | success | 8/8 | 5/5 | 0 |
+| C03 | success | 5/5 | 4/4 | 0 |
 
 覆盖：
 
@@ -111,6 +147,9 @@ python3 selftest/run_all.py
 - **I3 核心反例对照**：**同一句退让**在「记录有该因素」与「记录无该因素」
   两种材料下得到**相反判定** —— 证明判据非空转
 - **I5 分句定位**：一句多限制里删任意一条，报出**那一条**
+- **S 证据反例对照**：删一条设计边界 → `all_kept` 真翻 `False`（B1）；
+  篡改研究记录字节 → SHA-256 真变（B2，证明不是抄包里的值）；
+  无 revision.txt → Step2 记 `not_run`（B3）；材料缺失 → `exists=false`（B4）
 
 自测材料由 `selftest/make_demo.py` 现造（真实期刊讨论稿风格，
 含 p 值/CI/分号串联的多条限制），**不是官方固定案例答案，不随提交包分发**。

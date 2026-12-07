@@ -325,14 +325,67 @@ def build_changes(orig, revised, red_rows, prot_rows):
 
 
 def emit(out_dir, res, rc):
-    """**任何退出路径都必须落 result.json**。
+    """**任何退出路径都必须落 result.json + S 维度证据**。
 
     早先 blocked / no_revision / empty_revision 三条分支直接 return，
     不落盘，main 却照样打印 "-> result.json"，于是评测机在指定目录里
     找不到任何可核验产物 —— 那正是「技能没在 harness 里跑起来」的形态。
+
+    S 维度（题面 T = 0.4R + 0.2V + **0.4S**）按「任务流程 / 边界保护 /
+    输入复用 / 复现记录」核对**设计与实际行为各占一半**。
+    只有 SKILL.md 写流程 = 只拿设计那一半，故这里在**统一出口**为
+    每条退出路径（含 blocked）都落 provenance.json + PROVENANCE.md。
+    证据层只记实测事实：未跑的记 not_run，缺失的记 exists=false。
     """
     res.setdefault('output_path',
                    os.path.abspath(os.path.join(out_dir, 'result.json')))
+    try:
+        import provenance as pv
+        pkg = {}
+        pkg_path = os.path.join(out_dir, 'edit_package.json')
+        if os.path.isfile(pkg_path):
+            with open(pkg_path, encoding='utf-8') as fh:
+                pkg = json.load(fh)
+        rev = None
+        for name in ('revision.txt', 'revised.txt', 'revision.md'):
+            p = os.path.join(out_dir, name)
+            if os.path.isfile(p):
+                rev = p
+                break
+        prov = pv.build(pkg.get('case_path'), pkg.get('materials'),
+                        out_dir, res,
+                        extra={'revision': rev} if rev else None,
+                        missing=pkg.get('materials_missing'))
+        pv.write(out_dir, prov)
+        with open(os.path.join(out_dir, 'PROVENANCE.md'), 'w',
+                  encoding='utf-8') as fh:
+            fh.write(pv.markdown(prov))
+        # 顶层挂一份摘要，让只读 result.json 的评审也能看到 S 维度证据
+        res['provenance'] = {
+            'schema': prov['schema'],
+            'path': os.path.abspath(os.path.join(out_dir, 'provenance.json')),
+            'task_workflow': {
+                'n_executed': prov['task_workflow']['n_executed'],
+                'n_steps': prov['task_workflow']['n_steps'],
+                'contract_fields_present':
+                    prov['task_workflow']['contract_fields_present'],
+            },
+            'boundary_protection': prov['boundary_protection'],
+            'input_reuse': {
+                'zero_arg_discovery': True,
+                'rerun_command': prov['input_reuse']['rerun_command'],
+            },
+            'reproduction': {
+                'inputs': prov['reproduction']['inputs'],
+                'n_scripts': len(prov['reproduction']['scripts']),
+                'third_party_deps': [],
+            },
+        }
+    except Exception as exc:  # noqa: BLE001
+        # 证据层失败绝不能拖垮主产物：如实登记，不假装成功
+        res['provenance'] = {'schema': 'dw02-provenance/1',
+                             'error': '%s: %s' % (type(exc).__name__,
+                                                  str(exc)[:200])}
     pe.write_json(os.path.join(out_dir, 'result.json'), res)
     return res, rc
 
@@ -492,13 +545,14 @@ def verify(pkg_path, out_dir):
         'issues': issues,
         'output_path': os.path.abspath(os.path.join(out_dir, 'result.json')),
     }
-    pe.write_json(os.path.join(out_dir, 'result.json'), res)
     pe.write_json(os.path.join(out_dir, 'verify_report.json'),
                   {'issues': issues, 'protected': prot_rows,
                    'redundancy': red_rows, 'fidelity': fid})
     with open(os.path.join(out_dir, 'changes.md'), 'w', encoding='utf-8') as fh:
         fh.write(changes_md(changes, prot_rows, red_rows))
-    return res, (1 if (hard_fail or soft_fail) else 0)
+    # 走统一出口，保证正常路径也落 S 维度证据（早先这里直接 write_json
+    # 绕过 emit，于是只有异常路径有 provenance，正常路径反而没有）
+    return emit(out_dir, res, 1 if (hard_fail or soft_fail) else 0)
 
 
 def changes_md(changes, prot_rows, red_rows):
@@ -546,7 +600,8 @@ def main(argv=None):
                'status': {'code': 'blocked', 'reason': 'no_edit_package'},
                'uncertainties': [{'code': 'no_edit_package',
                                   'detail': '先跑 prepare_edit.py'}]}
-        pe.write_json(os.path.join(out_dir, 'result.json'), res)
+        # 走统一出口：blocked 也要有 S 维度证据（如实记 not_run）
+        emit(out_dir, res, 2)
         print('blocked: no_edit_package')
         return 2
     res, rc = verify(pkg_path, out_dir)

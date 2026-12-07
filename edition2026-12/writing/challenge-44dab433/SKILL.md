@@ -118,6 +118,30 @@ python3 /skills/weekly-skill/scripts/verify_revision.py
 **新增数值锚定研究记录**：记录里有据的数值被复述不算虚构；
 记录里查不到的数值 → `numbers_added_ungrounded` critical。
 
+## Step 3.5 S 维度证据（自动落盘，无需额外命令）
+
+题面 **T = 0.4×R + 0.2×V + 0.4×S**，S 按四项核对
+**「设计与实际行为，各占一半」**：任务流程 30 / 边界保护 30 / 输入复用 20 / 复现记录 20。
+只在本文件写流程 = 只拿「设计」那一半。所以 `verify_revision.py` 在
+**每条退出路径（含 blocked）**都额外落两份证据：
+
+| 产物 | 内容 |
+|---|---|
+| `provenance.json` | 四项证据的结构化记录，`result.json.provenance` 挂摘要 |
+| `PROVENANCE.md` | 人可读版，评审可直接对照 |
+
+四项各自的**实测判据**（不是声称）：
+
+| S 项 | 记什么 | 判据 |
+|---|---|---|
+| 任务流程 | Step 0–4 每步 `executed`/`not_run`/`not_needed` | 看**本次真实产物与核验结论**，不看文件是否存在（否则重跑就变，幂等被破坏）|
+| 边界保护 | 必保项逐条 kept/lost + 按类型统计 + 丢失分句明细 | 从 verify 真实结果读，`red_line_triggered` 标 R 封顶 40 |
+| 输入复用 | 零参数发现 + 一条重跑命令 + 无硬编码案例 | 换任意 case.json 即可复用 |
+| 复现记录 | 每个输入文件的路径/字节/**SHA-256** + 7 个脚本版本哈希 + Python 版本 | 真实读文件算哈希；**声明但缺失的材料记 exists=false**，不漏报 |
+
+**诚实约束**：未跑的记 `not_run`，缺失的记 `exists=false`，
+语义判断记 `null`。证据层自身出错只登记 error，绝不拖垮主产物。
+
 ## Step 4 按核验结果定点修
 
 读 `verify_report.json` 的 issues：
@@ -180,4 +204,7 @@ python3 /skills/weekly-skill/scripts/verify_revision.py
 - [ ] 数值、单位、p 值、CI、功效范围与记录一致
 - [ ] 后续计划仍写成计划
 - [ ] 语义类判断标 null / needs_semantic_review，不写 pass=true
+- [ ] `provenance.json` + `PROVENANCE.md` 已落盘，四项证据齐全（S 占 40% 权重）
+- [ ] `provenance.boundary_protection.all_kept` 为 true（必保一条没删）
+- [ ] `provenance.reproduction.inputs` 里缺失材料如实记 exists=false
 - [ ] 提交包内**只有文本文件**（png/pdf/docx 一律不得进包，否则本题 0 分）
