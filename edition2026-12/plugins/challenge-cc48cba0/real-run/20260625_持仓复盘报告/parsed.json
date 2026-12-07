@@ -1,0 +1,34 @@
+{
+  "partial_rows": [],
+  "table_count": 1,
+  "tables": [
+    {
+      "index": 0,
+      "heading": "👀 关注标的扫描",
+      "headers": [
+        "标的",
+        "现价",
+        "涨幅",
+        "PE",
+        "换手率",
+        "简评",
+        "买点判断"
+      ],
+      "row_count": 4
+    }
+  ],
+  "positions": [],
+  "positions_table": null,
+  "closed_details": [],
+  "closed_totals": [],
+  "closed_table": null,
+  "source_footer": {
+    "declared": "通达信",
+    "fetched_at_text": "数据时间：2026年6月25日 15:33"
+  },
+  "applicability": {
+    "kind": "watchlist",
+    "reason": "表 0「👀 关注标的扫描」为观察池（无成本/股数），不属于持仓核验范围",
+    "table": 0
+  }
+}

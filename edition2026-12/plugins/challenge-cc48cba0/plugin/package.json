@@ -1,0 +1,46 @@
+{
+  "name": "dsh-review-audit",
+  "version": "0.1.0",
+  "description": "每日持仓复盘的取数溯源与跨表对账插件：把交易纪律做成调用即校验的可执行判据",
+  "type": "module",
+  "main": "lib/index.js",
+  "license": "MIT",
+  "files": [
+    "lib",
+    "src",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "exports": {
+    ".": "./lib/index.js",
+    "./core": "./lib/core.js"
+  },
+  "engines": {
+    "node": ">=20",
+    "dsh": ">=0.2.2-rc.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": ">=0.0.1-rc.1",
+    "@deepseek-ai/schemastery": ">=3.19.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-tools": "0.0.1-rc.1",
+    "@deepseek-ai/schemastery": "3.19.0"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node selftest/run_all.mjs"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "review",
+    "audit",
+    "provenance"
+  ]
+}

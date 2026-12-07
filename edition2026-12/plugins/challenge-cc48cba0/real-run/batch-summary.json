@@ -1,0 +1,142 @@
+{
+  "report_count": 9,
+  "by_status": {
+    "not_applicable": 5,
+    "insufficient_columns": 2,
+    "warning": 1,
+    "blocked": 1
+  },
+  "by_applicability": {
+    "watchlist": 5,
+    "partial": 2,
+    "full": 2
+  },
+  "issue_code_counts": {
+    "INPUT_not_applicable": 5,
+    "INPUT_missing_columns": 2,
+    "R4_holding_lot": 2,
+    "R2_overlapping_scope": 1,
+    "R1_period_total_mismatch": 1
+  },
+  "rows": [
+    {
+      "file": "20260622_持仓复盘报告.html",
+      "applicability": "watchlist",
+      "status": "not_applicable",
+      "rc": 3,
+      "critical": 0,
+      "warning": 0,
+      "positions": 0,
+      "closed_details": 0,
+      "codes": [
+        "INPUT_not_applicable"
+      ]
+    },
+    {
+      "file": "20260625_持仓复盘报告.html",
+      "applicability": "watchlist",
+      "status": "not_applicable",
+      "rc": 3,
+      "critical": 0,
+      "warning": 0,
+      "positions": 0,
+      "closed_details": 0,
+      "codes": [
+        "INPUT_not_applicable"
+      ]
+    },
+    {
+      "file": "20260629_持仓复盘报告.html",
+      "applicability": "watchlist",
+      "status": "not_applicable",
+      "rc": 3,
+      "critical": 0,
+      "warning": 0,
+      "positions": 0,
+      "closed_details": 0,
+      "codes": [
+        "INPUT_not_applicable"
+      ]
+    },
+    {
+      "file": "20260630_持仓复盘报告.html",
+      "applicability": "watchlist",
+      "status": "not_applicable",
+      "rc": 3,
+      "critical": 0,
+      "warning": 0,
+      "positions": 0,
+      "closed_details": 0,
+      "codes": [
+        "INPUT_not_applicable"
+      ]
+    },
+    {
+      "file": "20260703_持仓复盘报告.html",
+      "applicability": "watchlist",
+      "status": "not_applicable",
+      "rc": 3,
+      "critical": 0,
+      "warning": 0,
+      "positions": 0,
+      "closed_details": 0,
+      "codes": [
+        "INPUT_not_applicable"
+      ]
+    },
+    {
+      "file": "20260717_持仓复盘报告.html",
+      "applicability": "partial",
+      "status": "insufficient_columns",
+      "rc": 3,
+      "critical": 0,
+      "warning": 0,
+      "positions": 0,
+      "closed_details": 0,
+      "codes": [
+        "INPUT_missing_columns"
+      ]
+    },
+    {
+      "file": "20260723_持仓复盘报告.html",
+      "applicability": "partial",
+      "status": "insufficient_columns",
+      "rc": 3,
+      "critical": 0,
+      "warning": 0,
+      "positions": 0,
+      "closed_details": 0,
+      "codes": [
+        "INPUT_missing_columns"
+      ]
+    },
+    {
+      "file": "20260723_持仓复盘报告_v2.html",
+      "applicability": "full",
+      "status": "warning",
+      "rc": 1,
+      "critical": 0,
+      "warning": 2,
+      "positions": 7,
+      "closed_details": 0,
+      "codes": [
+        "R4_holding_lot"
+      ]
+    },
+    {
+      "file": "20260731_持仓复盘报告.html",
+      "applicability": "full",
+      "status": "blocked",
+      "rc": 2,
+      "critical": 2,
+      "warning": 2,
+      "positions": 7,
+      "closed_details": 4,
+      "codes": [
+        "R2_overlapping_scope",
+        "R1_period_total_mismatch",
+        "R4_holding_lot"
+      ]
+    }
+  ]
+}

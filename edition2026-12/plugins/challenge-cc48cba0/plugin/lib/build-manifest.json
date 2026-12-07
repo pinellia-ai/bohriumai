@@ -1,0 +1,31 @@
+{
+  "built_from": "src",
+  "node": "v22.23.4",
+  "files": [
+    {
+      "file": "cli.js",
+      "bytes": 7441,
+      "sha256": "3927065c1e36fe0bc62506ee19cf4ca5828c29f8a7c9784a1ca506a434744b59"
+    },
+    {
+      "file": "core.js",
+      "bytes": 9177,
+      "sha256": "9ac692f397c6807973738e94def86c800943b8663bbcb4875edb718d27149c9d"
+    },
+    {
+      "file": "index.js",
+      "bytes": 12944,
+      "sha256": "4210c18d9b183914f476388f40c39563165787b1ff9f3b105e0c33a60cab1885"
+    },
+    {
+      "file": "parse_report.js",
+      "bytes": 11195,
+      "sha256": "4db7ec73c71ad30fca0de89f483bb7d5d5a6d1b2a8f9a293d46a6ce8f9ef4402"
+    },
+    {
+      "file": "reconcile.js",
+      "bytes": 15022,
+      "sha256": "cc8d9fb20982eb7b5e6cff5b26d170fd99f6e4f49ff6477feda7da650e9fe66a"
+    }
+  ]
+}

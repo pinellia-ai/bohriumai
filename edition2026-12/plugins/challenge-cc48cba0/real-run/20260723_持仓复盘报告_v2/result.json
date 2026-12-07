@@ -1,0 +1,171 @@
+{
+  "status": "warning",
+  "pass": true,
+  "applicability": {
+    "kind": "full",
+    "reason": "找到含现价/成本/股数/市值的持仓表，可逐行重算"
+  },
+  "critical": 0,
+  "warning": 2,
+  "position_rows": [
+    {
+      "code": "688110",
+      "name": "东芯股份",
+      "shares": 100,
+      "cost_price": 113.05,
+      "last_price": 113.9,
+      "market_value_calc": 11390,
+      "unrealized_pnl_calc": 85,
+      "unrealized_pct_calc": 0.75,
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 0,
+        "cell_text": "东芯股份 688110 🆕"
+      }
+    },
+    {
+      "code": "600777",
+      "name": "新潮能源  \udd04",
+      "shares": 3000,
+      "cost_price": 4.03,
+      "last_price": 4.23,
+      "market_value_calc": 12690,
+      "unrealized_pnl_calc": 600,
+      "unrealized_pct_calc": 4.96,
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 1,
+        "cell_text": "新潮能源 600777 🔄"
+      }
+    },
+    {
+      "code": "300058",
+      "name": "蓝色光标",
+      "shares": 800,
+      "cost_price": 12.24,
+      "last_price": 11.95,
+      "market_value_calc": 9560,
+      "unrealized_pnl_calc": -232,
+      "unrealized_pct_calc": -2.37,
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 2,
+        "cell_text": "蓝色光标 300058 🆕"
+      }
+    },
+    {
+      "code": "603456",
+      "name": "九州药业",
+      "shares": 1400,
+      "cost_price": 16.2,
+      "last_price": 14.78,
+      "market_value_calc": 20692,
+      "unrealized_pnl_calc": -1988,
+      "unrealized_pct_calc": -8.77,
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 3,
+        "cell_text": "九州药业 603456"
+      }
+    },
+    {
+      "code": "002460",
+      "name": "赣锋锂业",
+      "shares": 600,
+      "cost_price": 69.87,
+      "last_price": 51.19,
+      "market_value_calc": 30714,
+      "unrealized_pnl_calc": -11208,
+      "unrealized_pct_calc": -26.74,
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 4,
+        "cell_text": "赣锋锂业 002460"
+      }
+    },
+    {
+      "code": "300409",
+      "name": "道氏技术",
+      "shares": 2500,
+      "cost_price": 26,
+      "last_price": 17.41,
+      "market_value_calc": 43525,
+      "unrealized_pnl_calc": -21475,
+      "unrealized_pct_calc": -33.04,
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 5,
+        "cell_text": "道氏技术 300409"
+      }
+    },
+    {
+      "code": "300342",
+      "name": "天银机电",
+      "shares": 400,
+      "cost_price": 56.97,
+      "last_price": 32.77,
+      "market_value_calc": 13108,
+      "unrealized_pnl_calc": -9680,
+      "unrealized_pct_calc": -42.48,
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 6,
+        "cell_text": "天银机电 300342"
+      }
+    }
+  ],
+  "account": {
+    "total_market_value_calc": 141679,
+    "total_cost_calc": 185577,
+    "total_unrealized_pnl_calc": -43898,
+    "total_return_pct_calc": -23.65,
+    "rows_counted": 7,
+    "issues": []
+  },
+  "closed": {
+    "recomputed": [],
+    "overlapping": [],
+    "addable_sum_reported": 0,
+    "period_total_reported": null,
+    "excluded_cumulative_rows": []
+  },
+  "issues": [
+    {
+      "code": "R4_holding_lot",
+      "severity": "warning",
+      "detail": "东芯股份 688110 属科创板，最小单位 200 股，当前持仓 100 股不是整数倍",
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 0,
+        "cell_text": "东芯股份 688110 🆕"
+      },
+      "code_under_test": "688110",
+      "lot_size": 200
+    },
+    {
+      "code": "R4_holding_lot",
+      "severity": "warning",
+      "detail": "道氏技术 300409 属创业板，最小单位 200 股，当前持仓 2500 股不是整数倍",
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 5,
+        "cell_text": "道氏技术 300409"
+      },
+      "code_under_test": "300409",
+      "lot_size": 200
+    }
+  ],
+  "meta": {
+    "input": "/Users/maggie/Documents/hzm/道氏技术/20260723_持仓复盘报告_v2.html",
+    "generated_by": "dsh-review-audit/batch"
+  }
+}

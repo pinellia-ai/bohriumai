@@ -1,0 +1,302 @@
+{
+  "partial_rows": [],
+  "table_count": 3,
+  "tables": [
+    {
+      "index": 0,
+      "heading": "💰 本周已清仓操作收益",
+      "headers": [
+        "交易",
+        "买入",
+        "卖出",
+        "盈利",
+        "评价"
+      ],
+      "row_count": 6
+    },
+    {
+      "index": 1,
+      "heading": "📊 当前持仓（按亏损严重度排序）",
+      "headers": [
+        "标的",
+        "现价",
+        "日涨跌",
+        "成本",
+        "股数",
+        "市值",
+        "浮动盈亏",
+        "操作建议"
+      ],
+      "row_count": 7
+    },
+    {
+      "index": 2,
+      "heading": "📈 本周做T降成本效果",
+      "headers": [
+        "标的",
+        "7/23 成本",
+        "7/31 成本",
+        "成本降幅",
+        "做T记录"
+      ],
+      "row_count": 4
+    }
+  ],
+  "positions": [
+    {
+      "code": "600777",
+      "name": "新潮能源",
+      "last_price": 4.19,
+      "cost_price": 4.03,
+      "shares": 3000,
+      "market_value_reported": 12570,
+      "unrealized_pnl_reported": 480,
+      "unrealized_pct_reported": 4,
+      "advice": "🟢 4.5止盈",
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 0,
+        "cell_text": "新潮能源 600777"
+      }
+    },
+    {
+      "code": "688472",
+      "name": "阿特斯",
+      "last_price": 10.49,
+      "cost_price": 10.46,
+      "shares": 1000,
+      "market_value_reported": 10490,
+      "unrealized_pnl_reported": 30,
+      "unrealized_pct_reported": 0.3,
+      "advice": "🟢 保本观察",
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 1,
+        "cell_text": "阿特斯 688472 🆕"
+      }
+    },
+    {
+      "code": "688110",
+      "name": "东芯股份",
+      "last_price": 102.15,
+      "cost_price": 105.35,
+      "shares": 100,
+      "market_value_reported": 10215,
+      "unrealized_pnl_reported": -320,
+      "unrealized_pct_reported": 3,
+      "advice": "🟡 等100加仓",
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 2,
+        "cell_text": "东芯股份 688110"
+      }
+    },
+    {
+      "code": "603456",
+      "name": "九州药业",
+      "last_price": 14.56,
+      "cost_price": 15.96,
+      "shares": 1500,
+      "market_value_reported": 21840,
+      "unrealized_pnl_reported": -2100,
+      "unrealized_pct_reported": 8.8,
+      "advice": "🟡 距回本差8.8%",
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 3,
+        "cell_text": "九州药业 603456"
+      }
+    },
+    {
+      "code": "300409",
+      "name": "道氏技术",
+      "last_price": 18.16,
+      "cost_price": 24.4,
+      "shares": 2300,
+      "market_value_reported": 41768,
+      "unrealized_pnl_reported": -14352,
+      "unrealized_pct_reported": 25.6,
+      "advice": "🔴 做T降本中",
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 4,
+        "cell_text": "道氏技术 300409"
+      }
+    },
+    {
+      "code": "002460",
+      "name": "赣锋锂业",
+      "last_price": 49.71,
+      "cost_price": 69.87,
+      "shares": 600,
+      "market_value_reported": 29826,
+      "unrealized_pnl_reported": -12096,
+      "unrealized_pct_reported": 28.9,
+      "advice": "🔴 仓位偏重",
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 5,
+        "cell_text": "赣锋锂业 002460"
+      }
+    },
+    {
+      "code": "300342",
+      "name": "天银机电",
+      "last_price": 30.81,
+      "cost_price": 51.7,
+      "shares": 400,
+      "market_value_reported": 12324,
+      "unrealized_pnl_reported": -8356,
+      "unrealized_pct_reported": 40.4,
+      "advice": "🔴 反弹做T",
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 6,
+        "cell_text": "天银机电 300342"
+      }
+    }
+  ],
+  "positions_table": 1,
+  "closed_details": [
+    {
+      "label": "蓝色光标 300058",
+      "code": "300058",
+      "buys": [
+        {
+          "shares": 800,
+          "price": 12.24
+        },
+        {
+          "shares": 900,
+          "price": 11.54
+        }
+      ],
+      "sells": [
+        {
+          "shares": 700,
+          "price": 12
+        },
+        {
+          "shares": 1000,
+          "price": 14.16
+        }
+      ],
+      "profit_reported": 2381,
+      "is_cumulative": false,
+      "locator": {
+        "table": 0,
+        "heading": "💰 本周已清仓操作收益",
+        "row": 0,
+        "cell_text": "蓝色光标 300058"
+      }
+    },
+    {
+      "label": "东芯股份 688110（T）",
+      "code": "688110",
+      "buys": [
+        {
+          "shares": 200,
+          "price": 101.5
+        }
+      ],
+      "sells": [
+        {
+          "shares": 200,
+          "price": 113.5
+        }
+      ],
+      "profit_reported": 2400,
+      "is_cumulative": false,
+      "locator": {
+        "table": 0,
+        "heading": "💰 本周已清仓操作收益",
+        "row": 1,
+        "cell_text": "东芯股份 688110（T）"
+      }
+    },
+    {
+      "label": "东芯股份 688110（T累计）",
+      "code": "688110",
+      "buys": [],
+      "sells": [],
+      "profit_reported": 7190,
+      "is_cumulative": true,
+      "locator": {
+        "table": 0,
+        "heading": "💰 本周已清仓操作收益",
+        "row": 2,
+        "cell_text": "东芯股份 688110（T累计）"
+      }
+    },
+    {
+      "label": "阿特斯 688472（上轮）",
+      "code": "688472",
+      "buys": [
+        {
+          "shares": 1100,
+          "price": 9.51
+        }
+      ],
+      "sells": [
+        {
+          "shares": 1100,
+          "price": 10.06
+        }
+      ],
+      "profit_reported": 605,
+      "is_cumulative": false,
+      "locator": {
+        "table": 0,
+        "heading": "💰 本周已清仓操作收益",
+        "row": 3,
+        "cell_text": "阿特斯 688472（上轮）"
+      }
+    }
+  ],
+  "closed_totals": [
+    {
+      "label": "本周合计锁利",
+      "code": null,
+      "buys": [],
+      "sells": [],
+      "profit_reported": 4386,
+      "is_cumulative": false,
+      "locator": {
+        "table": 0,
+        "heading": "💰 本周已清仓操作收益",
+        "row": 4,
+        "cell_text": "本周合计锁利"
+      }
+    },
+    {
+      "label": "累计已清仓总盈利",
+      "code": null,
+      "buys": [],
+      "sells": [],
+      "profit_reported": 8214,
+      "is_cumulative": true,
+      "locator": {
+        "table": 0,
+        "heading": "💰 本周已清仓操作收益",
+        "row": 5,
+        "cell_text": "累计已清仓总盈利"
+      }
+    }
+  ],
+  "closed_table": 0,
+  "source_footer": {
+    "declared": "通达信",
+    "fetched_at_text": "2026年7月31日 15:33"
+  },
+  "applicability": {
+    "kind": "full",
+    "reason": "找到含现价/成本/股数/市值的持仓表，可逐行重算"
+  }
+}

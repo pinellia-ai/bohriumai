@@ -1,0 +1,104 @@
+{
+  "status": "insufficient_columns",
+  "pass": false,
+  "applicability": {
+    "kind": "partial",
+    "reason": "表 0「📊 本周全仓反弹 — 7/17→7/23 对比」有成本列但缺股数列，无法重算市值与浮盈亏；只能核验成本价是否在场",
+    "table": 0,
+    "missing_columns": [
+      "股数"
+    ]
+  },
+  "critical": 0,
+  "warning": 0,
+  "position_rows": [],
+  "cost_presence_checked": [
+    {
+      "code": "601318",
+      "name": "中国平安",
+      "cost_price": 51.2,
+      "locator": {
+        "table": 0,
+        "heading": "📊 本周全仓反弹 — 7/17→7/23 对比",
+        "row": 0,
+        "cell_text": "中国平安 601318"
+      }
+    },
+    {
+      "code": "300409",
+      "name": "道氏技术",
+      "cost_price": 27,
+      "locator": {
+        "table": 0,
+        "heading": "📊 本周全仓反弹 — 7/17→7/23 对比",
+        "row": 1,
+        "cell_text": "道氏技术 300409"
+      }
+    },
+    {
+      "code": "002460",
+      "name": "赣锋锂业",
+      "cost_price": 82,
+      "locator": {
+        "table": 0,
+        "heading": "📊 本周全仓反弹 — 7/17→7/23 对比",
+        "row": 2,
+        "cell_text": "赣锋锂业 002460"
+      }
+    },
+    {
+      "code": "600777",
+      "name": "新潮能源",
+      "cost_price": 5.2,
+      "locator": {
+        "table": 0,
+        "heading": "📊 本周全仓反弹 — 7/17→7/23 对比",
+        "row": 3,
+        "cell_text": "新潮能源 600777"
+      }
+    },
+    {
+      "code": "603456",
+      "name": "九洲药业",
+      "cost_price": 16.26,
+      "locator": {
+        "table": 0,
+        "heading": "📊 本周全仓反弹 — 7/17→7/23 对比",
+        "row": 4,
+        "cell_text": "九洲药业 603456"
+      }
+    },
+    {
+      "code": "300342",
+      "name": "天银机电",
+      "cost_price": 62.39,
+      "locator": {
+        "table": 0,
+        "heading": "📊 本周全仓反弹 — 7/17→7/23 对比",
+        "row": 5,
+        "cell_text": "天银机电 300342"
+      }
+    }
+  ],
+  "account": null,
+  "closed": {
+    "recomputed": [],
+    "overlapping": [],
+    "addable_sum_reported": 0,
+    "period_total_reported": null,
+    "excluded_cumulative_rows": []
+  },
+  "issues": [
+    {
+      "code": "INPUT_missing_columns",
+      "severity": "warning",
+      "detail": "表 0「📊 本周全仓反弹 — 7/17→7/23 对比」有成本列但缺股数列，无法重算市值与浮盈亏；只能核验成本价是否在场。已核验成本价在场性与已清仓表，市值/浮盈亏未重算。",
+      "locator": null
+    }
+  ],
+  "note": "缺列导致无法重算，请补股数列后重跑；不要把本结果读作全量通过。",
+  "meta": {
+    "input": "/Users/maggie/Documents/hzm/道氏技术/20260723_持仓复盘报告.html",
+    "generated_by": "dsh-review-audit/batch"
+  }
+}

@@ -1,0 +1,184 @@
+{
+  "partial_rows": [],
+  "table_count": 4,
+  "tables": [
+    {
+      "index": 0,
+      "heading": "📊 持仓明细（按亏损严重度排序）",
+      "headers": [
+        "标的",
+        "现价",
+        "日涨跌",
+        "成本",
+        "股数",
+        "市值",
+        "浮动盈亏",
+        "占比"
+      ],
+      "row_count": 7
+    },
+    {
+      "index": 1,
+      "heading": "💰 近期已清仓操作收益总结",
+      "headers": [],
+      "row_count": 7
+    },
+    {
+      "index": 2,
+      "heading": "🔄 持仓变迁：7/17 → 7/23",
+      "headers": [
+        "变化",
+        "7/17 状态",
+        "7/23 状态",
+        "变动"
+      ],
+      "row_count": 8
+    },
+    {
+      "index": 3,
+      "heading": "👀 关注标的",
+      "headers": [
+        "标的",
+        "现价",
+        "日涨跌",
+        "PE",
+        "简评",
+        "判断"
+      ],
+      "row_count": 1
+    }
+  ],
+  "positions": [
+    {
+      "code": "688110",
+      "name": "东芯股份",
+      "last_price": 113.9,
+      "cost_price": 113.05,
+      "shares": 100,
+      "market_value_reported": 11390,
+      "unrealized_pnl_reported": 85,
+      "unrealized_pct_reported": 0.8,
+      "advice": "",
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 0,
+        "cell_text": "东芯股份 688110 🆕"
+      }
+    },
+    {
+      "code": "600777",
+      "name": "新潮能源  \udd04",
+      "last_price": 4.23,
+      "cost_price": 4.03,
+      "shares": 3000,
+      "market_value_reported": 12690,
+      "unrealized_pnl_reported": 600,
+      "unrealized_pct_reported": 5,
+      "advice": "",
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 1,
+        "cell_text": "新潮能源 600777 🔄"
+      }
+    },
+    {
+      "code": "300058",
+      "name": "蓝色光标",
+      "last_price": 11.95,
+      "cost_price": 12.24,
+      "shares": 800,
+      "market_value_reported": 9560,
+      "unrealized_pnl_reported": -232,
+      "unrealized_pct_reported": -2.4,
+      "advice": "",
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 2,
+        "cell_text": "蓝色光标 300058 🆕"
+      }
+    },
+    {
+      "code": "603456",
+      "name": "九州药业",
+      "last_price": 14.78,
+      "cost_price": 16.2,
+      "shares": 1400,
+      "market_value_reported": 20692,
+      "unrealized_pnl_reported": -1988,
+      "unrealized_pct_reported": -8.8,
+      "advice": "",
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 3,
+        "cell_text": "九州药业 603456"
+      }
+    },
+    {
+      "code": "002460",
+      "name": "赣锋锂业",
+      "last_price": 51.19,
+      "cost_price": 69.87,
+      "shares": 600,
+      "market_value_reported": 30714,
+      "unrealized_pnl_reported": -11208,
+      "unrealized_pct_reported": -26.7,
+      "advice": "",
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 4,
+        "cell_text": "赣锋锂业 002460"
+      }
+    },
+    {
+      "code": "300409",
+      "name": "道氏技术",
+      "last_price": 17.41,
+      "cost_price": 26,
+      "shares": 2500,
+      "market_value_reported": 43525,
+      "unrealized_pnl_reported": -21475,
+      "unrealized_pct_reported": -33,
+      "advice": "",
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 5,
+        "cell_text": "道氏技术 300409"
+      }
+    },
+    {
+      "code": "300342",
+      "name": "天银机电",
+      "last_price": 32.77,
+      "cost_price": 56.97,
+      "shares": 400,
+      "market_value_reported": 13108,
+      "unrealized_pnl_reported": -9680,
+      "unrealized_pct_reported": -42.5,
+      "advice": "",
+      "locator": {
+        "table": 0,
+        "heading": "📊 持仓明细（按亏损严重度排序）",
+        "row": 6,
+        "cell_text": "天银机电 300342"
+      }
+    }
+  ],
+  "positions_table": 0,
+  "closed_details": [],
+  "closed_totals": [],
+  "closed_table": null,
+  "source_footer": {
+    "declared": "通达信",
+    "fetched_at_text": "2026年7月23日 15:33"
+  },
+  "applicability": {
+    "kind": "full",
+    "reason": "找到含现价/成本/股数/市值的持仓表，可逐行重算"
+  }
+}

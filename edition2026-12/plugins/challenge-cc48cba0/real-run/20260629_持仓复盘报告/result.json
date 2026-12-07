@@ -1,0 +1,33 @@
+{
+  "status": "not_applicable",
+  "pass": false,
+  "applicability": {
+    "kind": "watchlist",
+    "reason": "表 0「👀 关注标的扫描」为观察池（无成本/股数），不属于持仓核验范围",
+    "table": 0
+  },
+  "critical": 0,
+  "warning": 0,
+  "position_rows": [],
+  "account": null,
+  "closed": {
+    "recomputed": [],
+    "overlapping": [],
+    "addable_sum_reported": 0,
+    "period_total_reported": null,
+    "excluded_cumulative_rows": []
+  },
+  "issues": [
+    {
+      "code": "INPUT_not_applicable",
+      "severity": "warning",
+      "detail": "本报告无可核验持仓表：表 0「👀 关注标的扫描」为观察池（无成本/股数），不属于持仓核验范围。已清仓表仍照常对账。",
+      "locator": null
+    }
+  ],
+  "note": "未做持仓核验，请勿把本结果读作「持仓已核对通过」。",
+  "meta": {
+    "input": "/Users/maggie/Documents/hzm/道氏技术/20260629_持仓复盘报告.html",
+    "generated_by": "dsh-review-audit/batch"
+  }
+}

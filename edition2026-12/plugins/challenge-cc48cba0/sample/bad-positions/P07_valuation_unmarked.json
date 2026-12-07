@@ -1,0 +1,56 @@
+{
+  "positions": [
+    {
+      "code": "600001",
+      "name": "甲能源",
+      "shares": 3000,
+      "cost_price": 4.03,
+      "last_price": 4.19,
+      "quote": {
+        "source": "tencent_fallback",
+        "locator": "tdx_quotes:600001",
+        "fetched_at": "2026-07-31T15:33:00+08:00",
+        "degraded_noted": true,
+        "fields": {
+          "pe_ttm": 18.4
+        }
+      }
+    },
+    {
+      "code": "002001",
+      "name": "乙锂业",
+      "shares": 600,
+      "cost_price": 69.87,
+      "last_price": 49.71,
+      "quote": {
+        "source": "tdx",
+        "locator": "tdx_quotes:002001",
+        "fetched_at": "2026-07-31T15:33:00+08:00"
+      }
+    },
+    {
+      "code": "300001",
+      "name": "丙机电",
+      "shares": 400,
+      "cost_price": 51.7,
+      "last_price": 30.81,
+      "quote": {
+        "source": "tdx",
+        "locator": "tdx_quotes:300001",
+        "fetched_at": "2026-07-31T15:33:00+08:00"
+      }
+    },
+    {
+      "code": "688001",
+      "name": "丁芯片",
+      "shares": 200,
+      "cost_price": 105.35,
+      "last_price": 102.15,
+      "quote": {
+        "source": "tdx",
+        "locator": "tdx_quotes:688001",
+        "fetched_at": "2026-07-31T15:33:00+08:00"
+      }
+    }
+  ]
+}

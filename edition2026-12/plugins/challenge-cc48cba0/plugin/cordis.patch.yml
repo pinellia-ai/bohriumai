@@ -1,0 +1,5 @@
+# DSH 组合包补丁：把本插件插入 profile 的插件列表。
+# 官方规范：按**包名**引用，不用相对路径。
+- insert:
+    - id: review-audit
+      name: dsh-review-audit

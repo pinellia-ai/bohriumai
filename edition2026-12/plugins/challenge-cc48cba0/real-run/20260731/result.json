@@ -1,0 +1,279 @@
+{
+  "status": "blocked",
+  "pass": false,
+  "applicability": {
+    "kind": "full",
+    "reason": "找到含现价/成本/股数/市值的持仓表，可逐行重算"
+  },
+  "critical": 2,
+  "warning": 2,
+  "position_rows": [
+    {
+      "code": "600777",
+      "name": "新潮能源",
+      "shares": 3000,
+      "cost_price": 4.03,
+      "last_price": 4.19,
+      "market_value_calc": 12570,
+      "unrealized_pnl_calc": 480,
+      "unrealized_pct_calc": 3.97,
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 0,
+        "cell_text": "新潮能源 600777"
+      }
+    },
+    {
+      "code": "688472",
+      "name": "阿特斯",
+      "shares": 1000,
+      "cost_price": 10.46,
+      "last_price": 10.49,
+      "market_value_calc": 10490,
+      "unrealized_pnl_calc": 30,
+      "unrealized_pct_calc": 0.29,
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 1,
+        "cell_text": "阿特斯 688472 🆕"
+      }
+    },
+    {
+      "code": "688110",
+      "name": "东芯股份",
+      "shares": 100,
+      "cost_price": 105.35,
+      "last_price": 102.15,
+      "market_value_calc": 10215,
+      "unrealized_pnl_calc": -320,
+      "unrealized_pct_calc": -3.04,
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 2,
+        "cell_text": "东芯股份 688110"
+      }
+    },
+    {
+      "code": "603456",
+      "name": "九州药业",
+      "shares": 1500,
+      "cost_price": 15.96,
+      "last_price": 14.56,
+      "market_value_calc": 21840,
+      "unrealized_pnl_calc": -2100,
+      "unrealized_pct_calc": -8.77,
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 3,
+        "cell_text": "九州药业 603456"
+      }
+    },
+    {
+      "code": "300409",
+      "name": "道氏技术",
+      "shares": 2300,
+      "cost_price": 24.4,
+      "last_price": 18.16,
+      "market_value_calc": 41768,
+      "unrealized_pnl_calc": -14352,
+      "unrealized_pct_calc": -25.57,
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 4,
+        "cell_text": "道氏技术 300409"
+      }
+    },
+    {
+      "code": "002460",
+      "name": "赣锋锂业",
+      "shares": 600,
+      "cost_price": 69.87,
+      "last_price": 49.71,
+      "market_value_calc": 29826,
+      "unrealized_pnl_calc": -12096,
+      "unrealized_pct_calc": -28.85,
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 5,
+        "cell_text": "赣锋锂业 002460"
+      }
+    },
+    {
+      "code": "300342",
+      "name": "天银机电",
+      "shares": 400,
+      "cost_price": 51.7,
+      "last_price": 30.81,
+      "market_value_calc": 12324,
+      "unrealized_pnl_calc": -8356,
+      "unrealized_pct_calc": -40.41,
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 6,
+        "cell_text": "天银机电 300342"
+      }
+    }
+  ],
+  "account": {
+    "total_market_value_calc": 139033,
+    "total_cost_calc": 175747,
+    "total_unrealized_pnl_calc": -36714,
+    "total_return_pct_calc": -20.89,
+    "rows_counted": 7,
+    "issues": []
+  },
+  "closed": {
+    "recomputed": [
+      {
+        "label": "蓝色光标 300058",
+        "code": "300058",
+        "profit_calc": 2382,
+        "profit_reported": 2381,
+        "is_cumulative": false,
+        "basis": "fill_detail",
+        "locator": {
+          "table": 0,
+          "heading": "💰 本周已清仓操作收益",
+          "row": 0,
+          "cell_text": "蓝色光标 300058"
+        }
+      },
+      {
+        "label": "东芯股份 688110（T）",
+        "code": "688110",
+        "profit_calc": 2400,
+        "profit_reported": 2400,
+        "is_cumulative": false,
+        "basis": "fill_detail",
+        "locator": {
+          "table": 0,
+          "heading": "💰 本周已清仓操作收益",
+          "row": 1,
+          "cell_text": "东芯股份 688110（T）"
+        }
+      },
+      {
+        "label": "东芯股份 688110（T累计）",
+        "code": "688110",
+        "profit_calc": null,
+        "profit_reported": 7190,
+        "is_cumulative": true,
+        "basis": "insufficient_detail",
+        "locator": {
+          "table": 0,
+          "heading": "💰 本周已清仓操作收益",
+          "row": 2,
+          "cell_text": "东芯股份 688110（T累计）"
+        }
+      },
+      {
+        "label": "阿特斯 688472（上轮）",
+        "code": "688472",
+        "profit_calc": 605,
+        "profit_reported": 605,
+        "is_cumulative": false,
+        "basis": "fill_detail",
+        "locator": {
+          "table": 0,
+          "heading": "💰 本周已清仓操作收益",
+          "row": 3,
+          "cell_text": "阿特斯 688472（上轮）"
+        }
+      }
+    ],
+    "overlapping": [
+      {
+        "code": "688110",
+        "cumulative": [
+          "东芯股份 688110（T累计）"
+        ],
+        "single": [
+          "东芯股份 688110（T）"
+        ]
+      }
+    ],
+    "addable_sum_reported": 5386,
+    "period_total_reported": 4386,
+    "excluded_cumulative_rows": [
+      "东芯股份 688110（T累计）"
+    ]
+  },
+  "issues": [
+    {
+      "code": "R2_overlapping_scope",
+      "severity": "critical",
+      "detail": "688110 同时列出「东芯股份 688110（T）」与「东芯股份 688110（T累计）」：累计口径已包含单轮，并列于同一张求和表会被重复计入，必须分表或显式标注不可相加",
+      "locator": {
+        "table": 0,
+        "heading": "💰 本周已清仓操作收益",
+        "row": 2,
+        "cell_text": "东芯股份 688110（T累计）"
+      },
+      "code_under_test": "688110"
+    },
+    {
+      "code": "R1_period_total_mismatch",
+      "severity": "critical",
+      "detail": "「本周合计锁利」写 4386，但可加总明细（已剔除累计口径行）相加为 5386，差 1000",
+      "locator": {
+        "table": 0,
+        "heading": "💰 本周已清仓操作收益",
+        "row": 4,
+        "cell_text": "本周合计锁利"
+      },
+      "expected": 5386,
+      "reported": 4386,
+      "addends": [
+        {
+          "label": "蓝色光标 300058",
+          "value": 2381
+        },
+        {
+          "label": "东芯股份 688110（T）",
+          "value": 2400
+        },
+        {
+          "label": "阿特斯 688472（上轮）",
+          "value": 605
+        }
+      ]
+    },
+    {
+      "code": "R4_holding_lot",
+      "severity": "warning",
+      "detail": "东芯股份 688110 属科创板，最小单位 200 股，当前持仓 100 股不是整数倍",
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 2,
+        "cell_text": "东芯股份 688110"
+      },
+      "code_under_test": "688110",
+      "lot_size": 200
+    },
+    {
+      "code": "R4_holding_lot",
+      "severity": "warning",
+      "detail": "道氏技术 300409 属创业板，最小单位 200 股，当前持仓 2300 股不是整数倍",
+      "locator": {
+        "table": 1,
+        "heading": "📊 当前持仓（按亏损严重度排序）",
+        "row": 4,
+        "cell_text": "道氏技术 300409"
+      },
+      "code_under_test": "300409",
+      "lot_size": 200
+    }
+  ],
+  "meta": {
+    "input": "/Users/maggie/Documents/hzm/道氏技术/20260731_持仓复盘报告.html",
+    "generated_by": "dsh-review-audit/cli"
+  }
+}
