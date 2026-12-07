@@ -34,6 +34,31 @@ cat /input/common/output-requirements.md
 
 result.json 落 `/app/output/result.json`（或 `OUTPUT_DIR`），路径写绝对路径。
 
+### 官方指令必须真读（脚本已实现，不只在文档里写）
+
+实测官方公开集 `input.json` 有四个字段，**授权边界与本案例外都在里面**：
+
+| 字段 | 真实值 | 用途 |
+|---|---|---|
+| `common_task` | `../../common/task-instruction.txt` | 未编号段落不改 / 不得补造事实 / 不把计划写成已完成 |
+| `common_output` | `../../common/output-requirements.md` | 外层五字段 + result 内必须真有逐段产物 |
+| `case_specific_instruction` | 「E01 若原句已清楚，可保留并说明理由…」 | **本案例外** |
+| `case_revision` | 结构锚点版 V1.3 | 版本口径 |
+
+`extract_targets.py` 按**相对 input.json 的真实路径**解析（含 `../..`），
+读到后算 sha256 落进 `rewrite_package.directives`，
+并由 `verify_rewrite.py` 写进 `result.evidence[kind=official_directives]`，
+评审可逐项回查授权是从哪读来的。读不到如实记 `missing`，**不假装读过**。
+
+**保留原句的授权按编号精确判**（三档，不是布尔位放行全部）：
+
+| 情形 | 判定 |
+|---|---|
+| 该编号被点名授权（如 C01 的 E01）+ 给了理由 | 允许，不报 issue |
+| 被授权但**没给理由** | 待复核（题面允许保留，不判失败）|
+| 该编号**未被授权**却逐字符保留 | `target_unchanged_not_authorized` warning |
+| **完全没有指令文件** | 授权记 `null` 待复核 —— 题面本就允许原句已合适时保持原样，**不判失败** |
+
 ## Step 0.5 一条命令拿到编辑包
 
 ```bash

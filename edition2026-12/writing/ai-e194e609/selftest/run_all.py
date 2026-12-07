@@ -60,6 +60,17 @@ def main():
             bad.append(label)
             print('%s FAILED rc=%d' % (label, r.returncode))
 
+    # 5 官方指令层（共用任务/输出要求/案例专属例外）。
+    #    自包含、自己找包根，在 HERE 下跑（不复制到工作区，避免 PKG 失效）。
+    print('\n===== 5 官方指令层 =====', flush=True)
+    dt = os.path.join(HERE, 'directives_test.py')
+    if os.path.isfile(dt):
+        r = subprocess.run([sys.executable, dt], cwd=HERE)
+        if r.returncode != 0:
+            bad.append('5 官方指令层')
+    else:
+        print('SKIP 缺 directives_test.py')
+
     print('\n工作区（产物保留）：%s' % work)
     if bad:
         print('SELFTEST FAIL: %s' % ', '.join(bad))

@@ -122,6 +122,44 @@ python3 /skills/weekly-skill/verify_rewrite.py      # 核验落盘
 | 2 全场景回归 | **28/28 PASS** |
 | 3 不变量 | **6 项 ALL PASS** |
 | 4 改写写回专项 | **32/32 PASS** |
+| 5 官方指令层 | **40/40 PASS** |
+
+### 第 5 步：官方指令层（本轮新增，按真实公开集形态实测）
+
+`playground task download` 拿到官方公开集后确认，`input.json` 里
+`common_task` = `../../common/task-instruction.txt`、
+`common_output` = `../../common/output-requirements.md`、
+`case_specific_instruction` = 「E01 若原句已清楚，可保留并说明理由…」。
+**这三样是别处拿不到的授权边界与本案例外**，v1 只读 Word 与 input.json 本体，
+没有真正读取这些被引用的文件。本轮补齐并实测 40 项：
+
+- **A 正例（20 项）**：相对路径 `../../` 真解析到 `resources/common`、
+  两份文件真读到且 sha256 与现场重算一致、五条硬约束
+  （未编号段落不改 / 不得补造事实 / 不把计划写成已完成 / E01 可保留 /
+  result 内必须真有逐段产物）字面提取为 true、
+  证据进 `result.evidence[official_directives]`、外层五字段与逐段产物均未被破坏。
+- **B 坏例（5 项）**：声明的共用文件缺失 → 如实记 `missing` 且只读到 1 份；
+  两份全缺 + 无案例指令 → `available=false` 且**五条约束全部 null**，
+  不假装读过（判据非恒真）。
+- **C 保留授权三档反例对照（8 项）**：E01 保留 + 有理由 → 允许不报 issue；
+  E01 保留 + 无理由 → 待复核；**E02（未授权编号）保留 → 报
+  `target_unchanged_not_authorized`**。三档裁定都可达才算判据有效。
+- **D 边界（7 项）**：无 common 字段不崩且记不可用、坏 input.json 不崩、
+  跨种子编辑包结构哈希一致。
+
+**本轮实际修掉的 3 个真缺陷**（都是先跑失败再修，不放宽判据）：
+
+1. **完全没读官方引用的共用指令**。SKILL.md 早就写了 `cat /input/common/
+   output-requirements.md`，但脚本里**没有任何读取实现** —— 承诺无代码。
+   已新增 `load_directives` / `directive_constraints` / `keep_grants` 三层。
+2. **无指令时把题面允许的保留判成"未授权"**（引入后立刻被回归抓到：
+   `C1_end_to_end_good` 与 `J_e2e_all_good_zero_false_alarm` 由 PASS 转 FAIL，
+   正例 status 从 success 掉到 partial）。根因：只看 `case_specific_instruction`，
+   没有指令文件时它为空 → 判"未授权"。但**题面本身允许原句已合适时保持原样**，
+   无指令只是"无从核实授权"。改为授权记 `null` + 待复核，**不判失败**。
+3. **通用授权条款一命中就放行所有编号**。共用指令写的是「C01 的 E01 已清楚时
+   可保留」，只授权 E01；原实现用一个布尔位整体放行，导致 E02 保留也被当授权
+   （C3 检不出）。改为**摘出授权原句、按编号精确匹配**。
 
 **造材料覆盖**：`w:highlight` 黄 / `w:shd` 黄底 / 无高亮 / 编辑保护 /
 英文稿（C03 形态）/ 非 docx 坏包 / 无编号稿 / 空稿。

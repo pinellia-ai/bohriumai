@@ -138,6 +138,26 @@ python3 selftest/run_all.py
 | 全场景回归 | **28/28**：读取层 11 项 + 保真对 22/22 + 端到端 7 项 + 边界 5 项 + 零参数 3 项 |
 | 不变量 | **6 项**：定位稳定性 / 判据非空转 / 真实改动 / 跨种子字节一致 / 顺序无关 |
 | 写回专项 | **32/32**：6 种输入形态 / 只动 rewrite 键 / 未知编号拒绝 / 缺改写如实登记 / 空正文不算完成 / 幂等 / 端到端正反例 / 跨种子一致 / 三脚本接口一致 |
+| **官方指令层** | **40/40**：按真实 input.json 形态造材料，相对路径 `../../` 解析 / 两份共用文件 sha256 / 五条硬约束提取 / **保留授权三档裁定** / 缺失如实登记 / 坏 JSON 不崩 / 跨种子一致 |
+
+单独跑指令层：`python3 selftest/directives_test.py`
+
+## 官方指令层（授权边界的真实来源）
+
+官方 `input.json` 用相对路径引用共用任务与输出要求，并给出**案例专属例外**：
+
+```
+common_task               ../../common/task-instruction.txt
+common_output             ../../common/output-requirements.md
+case_specific_instruction E01 若原句已清楚，可保留并说明理由…
+```
+
+脚本按相对 input.json 的真实路径解析、算 sha256、落进
+`rewrite_package.directives` 与 `result.evidence[official_directives]`。
+
+**保留原句按编号精确判授权**：被点名编号（C01 的 E01）+ 有理由 → 允许；
+被授权无理由 → 待复核；未授权编号保留 → warning；
+**完全没有指令文件 → 记 null 待复核，不判失败**（题面本就允许原句保持原样）。
 
 ## 已知限制
 

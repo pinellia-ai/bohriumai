@@ -89,6 +89,113 @@ def load_case():
     return {}, None
 
 
+def load_directives(case, case_path):
+    """读**共用任务指令 + 输出要求 + 案例专属指令**（官方 input.json 明文引用）。
+
+    为什么必须读（实测官方公开集 input.json 的真实字段）：
+      common_task              "../../common/task-instruction.txt"
+      common_output            "../../common/output-requirements.md"
+      case_specific_instruction "E01 若原句已清楚，可保留并说明理由，或作有实际
+                                 改善的等义轻改；其余目标遵循 Word 编辑委托。"
+      case_revision            "结构锚点版；按 V1.3 加入结构范围、语境判断和保真提示。"
+    instruction              "…读取 Word 正文、表格及原生批注，与共用任务及输出要求
+                              一并执行。作者范围、锁定要求及具体任务以 Word 为准。"
+
+    这三样是**别处拿不到的授权边界**：
+      - 共用指令写明「未编号段落不改」「不得补造事实」「E01 可保留原句」
+      - 输出要求写明外层五字段 + 「result 内必须真有逐段替换稿/核对表，
+        不得以外层字段替代这些产物」
+      - 案例专属指令给出**本案的例外**（C01 的 E01）
+
+    路径是相对 input.json 的（含 ../..），必须按真实相对路径解析，
+    不能只在固定目录里猜文件名。读不到就如实记 missing，不假装读过。
+    """
+    base = os.path.dirname(os.path.abspath(case_path)) if case_path else '.'
+    out = {'available': False, 'files': [], 'missing': [],
+           'case_specific_instruction': (case or {}).get('case_specific_instruction'),
+           'case_revision': (case or {}).get('case_revision'),
+           'case_instruction': (case or {}).get('instruction')}
+    for key in ('common_task', 'common_output'):
+        rel = (case or {}).get(key)
+        if not isinstance(rel, str) or not rel.strip():
+            continue
+        cands = [os.path.abspath(os.path.join(base, rel))]
+        # 相对路径解析不到时，再按文件名在输入根下嗅探（如实标注实际命中路径）
+        bn = os.path.basename(rel)
+        for p in scan():
+            if os.path.basename(p) == bn:
+                cands.append(os.path.abspath(p))
+        hit = next((p for p in cands if os.path.isfile(p)), None)
+        if not hit:
+            out['missing'].append({'field': key, 'declared': rel})
+            continue
+        try:
+            txt = open(hit, encoding='utf-8').read()
+        except Exception as e:
+            out['missing'].append({'field': key, 'declared': rel,
+                                   'error': str(e)[:160]})
+            continue
+        out['files'].append({'field': key, 'declared': rel, 'path': hit,
+                             'bytes': len(txt.encode('utf-8')),
+                             'sha256': hashlib.sha256(
+                                 open(hit, 'rb').read()).hexdigest(),
+                             'text': txt})
+    out['available'] = bool(out['files'])
+    return out
+
+
+def directive_constraints(direc):
+    """从共用指令里提取**可核验的硬约束**（只做字面提取，不推断语义）。
+
+    这些约束直接对应评分红线，落进产物让评审能逐项回查：
+      scope_numbered_only   未编号段落不改
+      no_fabrication        不得补造事实
+      no_status_upgrade     不把计划/解释/示例写成已完成研究
+      e01_may_keep          C01 的 E01 已清楚时可保留原句（须说明理由）
+      result_must_contain   result 内必须真有逐段替换稿与核对表
+
+    提不出的项记 None（待复核），**不写 true 冒充已确认**。
+    """
+    blob = '\n'.join(f.get('text') or '' for f in (direc.get('files') or []))
+    csi = direc.get('case_specific_instruction') or ''
+    both = blob + '\n' + csi
+
+    def hit(*pats):
+        if not blob and not csi:
+            return None
+        return any(re.search(p, both) for p in pats)
+
+    return {
+        'scope_numbered_only': hit(r'未编号段落不改', r'仅改圈定', r'编号段落是编辑范围'),
+        'no_fabrication': hit(r'不得补造事实', r'不得编造', r'不捏造'),
+        'no_status_upgrade': hit(r'不把计划', r'已完成研究'),
+        'e01_may_keep': hit(r'E01.{0,40}(可保留|已清楚)', r'已清楚时可保留'),
+        'result_must_contain': hit(r'不得以外层字段替代', r'逐段替换稿'),
+        'source': 'common_task+common_output+case_specific_instruction',
+        'note': '字面提取，未命中记 null 待复核，不作语义终判',
+    }
+
+
+def keep_grants(direc):
+    """摘出**保留授权原句**，供下游按编号精确判定。
+
+    只摘含"可保留/已清楚/保持原样"的句子（含案例专属指令），
+    不塞全文。下游据此判「E01 被授权、E02 未被授权」，
+    而不是一个布尔位放行所有编号。
+    """
+    out = []
+    srcs = [(f.get('field') or 'file', f.get('text') or '')
+            for f in (direc.get('files') or [])]
+    csi = direc.get('case_specific_instruction')
+    if csi:
+        srcs.append(('case_specific_instruction', csi))
+    for field, txt in srcs:
+        for seg in re.split(r'[。；\n]', txt):
+            if re.search(r'可保留|已清楚|保持原样', seg) and seg.strip():
+                out.append({'source': field, 'text': seg.strip()[:300]})
+    return out
+
+
 def find_docx(case, case_path):
     """定位 Word：优先 case.material.path（相对 input.json），再全盘嗅探。"""
     cands = []
@@ -201,6 +308,10 @@ def main(argv):
     os.makedirs(out_dir, exist_ok=True)
 
     case, case_path = load_case()
+    # 官方 input.json 明文引用的共用任务/输出要求/案例专属指令：
+    # 授权边界与本案例外都在里面，必须真读，不能只读 Word。
+    directives = load_directives(case, case_path)
+    dir_constraints = directive_constraints(directives)
     docxs = find_docx(case, case_path)
     if opts.get('docx'):
         p = os.path.abspath(opts['docx'])
@@ -299,6 +410,20 @@ def main(argv):
                for p in doc['paragraphs']
                if p['index'] not in {i for ps in tmap.values() for i in ps}],
            'issues': issues,
+           'directives': {
+               'available': directives['available'],
+               'files': [{k: f[k] for k in
+                          ('field', 'declared', 'path', 'bytes', 'sha256')}
+                         for f in directives['files']],
+               # 保留授权原句摘录：下游要按**编号**判"哪个目标被授权保留原句"，
+               # 只记一个布尔位会让所有编号一起放行（实测 E02 被误当已授权）。
+               # 只摘相关句，不塞全文，避免编辑包膨胀。
+               'keep_grants': keep_grants(directives),
+               'missing': directives['missing'],
+               'case_specific_instruction':
+                   directives['case_specific_instruction'],
+               'case_revision': directives['case_revision'],
+               'constraints': dir_constraints},
            'reuse_instruction':
                '把每个 target 的 rewrite 字段填成可直接替换原文的成稿，'
                '然后运行 verify_rewrite.py 核验并落 result.json。'

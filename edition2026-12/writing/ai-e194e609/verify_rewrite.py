@@ -204,6 +204,68 @@ def main(argv):
         replacements.append({'target_id': tid, 'para_indices': t['para_indices'],
                              'drop_in_text': drop_in,
                              'original_text': orig})
+        # 案例专属例外（官方 input.json.case_specific_instruction）：
+        # C01 的 E01「若原句已清楚，可保留并说明理由」。
+        # 保留原句是**题面允许**的，不能判失败；但必须**说明理由**，
+        # 否则无法区分"有意保留"与"漏改"。这里只做可核验判定：
+        #   逐字符相同 → 标 kept_unchanged，并检查是否给了理由
+        #   理由缺失 → 记待复核（不是 error，因为题面允许保留）
+        _dir = pkg.get('directives') or {}
+        _csi = _dir.get('case_specific_instruction') or ''
+        _con = _dir.get('constraints') or {}
+        # 授权来源有两处：案例专属指令，或共用任务里的通用「已清楚时可保留」条款。
+        # **没有指令文件时（_csi 为空且约束全 None）不得判"未授权"** ——
+        # 题面本身允许原句已合适时保持原样，无指令只是"无从核实授权"，
+        # 不是"禁止保留"。早先只看 _csi，导致无 input.json 的既有正例
+        # （E01 保留原句，题面明文允许）被误报 target_unchanged_not_authorized
+        # → status 从 success 掉到 partial（实测回归）。
+        # 通用条款必须**绑定到它实际点名的编号**，不能一命中就放行所有编号：
+        # 共用指令写的是「C01 的 E01 已清楚时可保留」，只授权 E01。
+        # 早先写成 `_con['e01_may_keep'] is True` 就整体放行，
+        # 导致 E02 保留原句也被当授权（实测 C3 检不出）。
+        _grant_texts = [s for s in
+                        [_csi] + [g.get('text') or ''
+                                  for g in (_dir.get('keep_grants') or [])] if s]
+        _may_keep = False
+        for _s in _grant_texts:
+            # 该编号附近出现"可保留/已清楚"，或"已清楚时可保留"句里点名了该编号
+            if re.search(r'%s.{0,40}(可保留|已清楚)' % re.escape(tid), _s):
+                _may_keep = True
+                break
+            for _m in re.finditer(r'[^。；\n]{0,60}已清楚时可保留[^。；\n]{0,40}', _s):
+                if tid in _m.group(0):
+                    _may_keep = True
+                    break
+            if _may_keep:
+                break
+        _directives_known = bool(_csi) or any(
+            v is not None for v in _con.values() if not isinstance(v, str))
+        if drop_in.strip() == orig.strip():
+            _reason = (t.get('keep_reason') or t.get('reason')
+                       or (t.get('rewrite_meta') or {}).get('keep_reason'))
+            tbl['kept_unchanged'] = True
+            # 授权未知时记 None（待复核），不写 False 冒充"已确认未授权"
+            tbl['keep_allowed_by_case'] = (
+                _may_keep if (_may_keep or _directives_known) else None)
+            tbl['keep_reason'] = _reason
+            if not _directives_known:
+                pending_review.append(
+                    {'target': tid, 'checks': ['keep_authorization_unverified'],
+                     'reason': 'no_directives_available',
+                     'note': '未提供共用任务/案例专属指令，无从核实保留授权；'
+                             '题面允许原句已合适时保持原样，故不判失败，标待复核'})
+            elif _may_keep and not _reason:
+                pending_review.append(
+                    {'target': tid, 'checks': ['keep_reason_missing'],
+                     'reason': 'kept_unchanged_without_reason',
+                     'note': '案例允许保留原句，但须说明理由；'
+                             '未给理由，无法区分有意保留与漏改，标待复核'})
+            elif not _may_keep:
+                issues.append(
+                    {'code': 'target_unchanged_not_authorized',
+                     'severity': 'warning', 'target': tid,
+                     'detail': '该目标替换稿与原句逐字符相同，'
+                               '但案例专属指令未授权保留该编号'})
         s = tbl['summary']
         if s['critical']:
             issues.append({'code': 'major_fidelity_error', 'severity': 'error',
@@ -269,6 +331,15 @@ def main(argv):
                         for r in rows if r.get('checklist')}},
             {'kind': 'target_locations',
              'detail': {t['target_id']: t['para_indices'] for t in targets}},
+            # 官方 input.json 引用的共用任务/输出要求/案例专属指令：
+            # 登记真实路径与 sha256，让评审能回查"授权边界是从哪读来的"。
+            {'kind': 'official_directives',
+             'available': (pkg.get('directives') or {}).get('available'),
+             'files': (pkg.get('directives') or {}).get('files'),
+             'missing': (pkg.get('directives') or {}).get('missing'),
+             'case_specific_instruction':
+                 (pkg.get('directives') or {}).get('case_specific_instruction'),
+             'constraints': (pkg.get('directives') or {}).get('constraints')},
         ],
         'uncertainties': pending_review + [
             {'kind': 'semantic_judgement_not_programmatic',
