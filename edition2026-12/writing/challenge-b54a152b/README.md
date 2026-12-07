@@ -87,12 +87,13 @@ python3 scripts/verify_draft.py           # 审计 → discussion.md + result.js
 | `SKILL.md` | Agent 入口：交付形态、工作流、判据、异常表、自查清单 |
 | `scripts/evidence_index.py` | 研究记录 → 事实条目 + 锚点倒排 + 限制/阴性/设计登记 |
 | `scripts/outline_triage.py` | **本题核心**：提纲按来源状态分诊，逐条给可写法 |
-| `scripts/draft_audit.py` | 逐句审计 A1–A4 + 必保覆盖核验 |
-| `scripts/prepare_draft.py` | 零参数入口：发现输入 → 建包 → 落人读清单 |
-| `scripts/verify_draft.py` | 独立核验 → discussion.md（主产物）+ result.json（留档）|
-| `scripts/fidelity_check.py` | 通用保真层（数值/引文/状态/强度/否定/顺序）|
+| `scripts/draft_audit.py` | 逐句审计 A1–A5 + 必保覆盖核验 |
+| `scripts/prepare_draft.py` | 零参数入口：发现输入 → **真读官方 common/ 契约** → 建包 → 落人读清单 |
+| `scripts/verify_draft.py` | 独立核验 → discussion.md（主产物）+ result.json（留档）+ S 证据 |
+| `scripts/provenance.py` | **S 维度证据层**（40% 权重）：流程/边界/复用/复现四项实际行为留痕 |
+| `scripts/fidelity_check.py` | 强化词/因果词表来源，被 A5 单向复用（见下「为什么不整体套用」）|
 | `scripts/docx_read.py` | 纯标准库 docx 读取（材料为 Word 时）|
-| `selftest/` | 142 项自测，见下 |
+| `selftest/` | 238 项自测，见下 |
 
 包根同时平铺一份同名脚本，便于 `/skills/weekly-skill/xxx.py` 直接调用。
 
@@ -106,6 +107,8 @@ python3 selftest/run_all.py
 |---|---|---|
 | `regression_test.py` | 97 | **97/97 PASS** |
 | `invariance_test.py` | 45 | **45/45 PASS** |
+| `contract_provenance_test.py` | 96 | **96/96 PASS** |
+| 合计 | **238** | **238/238 PASS** |
 
 覆盖：
 
@@ -124,9 +127,47 @@ python3 selftest/run_all.py
 - **I5 漏写定位**：删哪条必保项，报出**那一条**的 fact_id
 - **I7 材料范围**：只在提纲里的 52 周不算虚构；去掉提纲后同一数值必须报虚构
 
+### 本轮新增 96 项（`contract_provenance_test.py`）
+
+按**官方公开集实物形态**造 environment（`cases/C0X/input.json` + `common/`），
+官方 input.json 严格照抄字段（**不含 `word_range`**），契约文件用官方原文。
+
+- **A 正例 60**：三案 × 20 —— 契约两文件真读到且 sha256 为真算、八条约束全 true、
+  `word_range_field_in_input=False` 且字数从 task 解析正确、
+  全链路 `success` 零 issue、S 证据 5/6 步、必保边界全保住、输入全哈希、
+  步骤名是本题的 `prepare_draft/write_discussion/audit`（不是改稿题名）
+- **B 坏例 11**：缺 common → `missing` 列名 + 约束**全 null** + warning；
+  删「未测定溶氧 pH」→ 精确报 `EV11`；删规模外推边界 → 报错；
+  四类越界断言（混合句因果 / 全称+必然无法 / 纯因果 / 纯全称）全检出
+- **C 反例对照 14**（证明判据非空转）：
+  - 删**非必保**的采样时点句 → **不报**；删必保限制 → **报** → 两侧判定相反
+  - 设计节内「HPLC 外标法」方法句、「合计 100 批」样本量句**不作必保**；
+    「仅摇瓶规模」「功效范围」**必保**
+  - 同一个「所有」：肯定语境 `该结论普遍适用于所有工业发酵体系` **报**，
+    否定语境 `并非干预在所有人群中的确定效应` **不报**
+  - 计划语气「拟在所有批次中验证」、右侧否定谓语「所有这些因素都不能排除」→ 不报
+  - 材料自己用过的强化词不算正文新增
+- **D 边界/幂等/跨种子 11**：重跑 `n_executed` 不变 + provenance 字节稳定、
+  独立 `provenance.py` 重建一致、**blocked 也落证据且如实记 not_run（n_executed=0）**、
+  缺材料 rc=2、`PYTHONHASHSEED=1` vs `999` 主产物字节一致
+
+### 为什么不整体套用 `fidelity_check.check_pair`（实测依据）
+
+它是「原文→改写」的**双向**保真器，要求数值/否定词/限定词数量守恒。
+起草题正文本来就是记录的重写与浓缩，不可能逐词守恒。实测直接套用的结果：
+
+| 案例 | 好稿被判 | 误报原因 |
+|---|---|---|
+| C01 | **critical** | 「而非已验证的机制」里的「已验证」被当成新增完成标记 |
+| C02 | **critical** | 「而非干预在所有人群中的确定效应」里的「所有」被当成新增全称量化 |
+
+两处都是**否定语境**，是在正确划边界 —— 恰是题面要保护的行为。
+所以 A5 只取**单向成立**的一条：正文相对材料净新增全称量化/因果断言，
+且命中词自身处于肯定语境。词表复用 `fidelity_check`，判据按起草题重写。
+
 自测材料由 `selftest/make_demo.py` 现造（真实期刊讨论稿风格，含 p 值/CI/
 分号串联的多条限制、显式来源状态标签的提纲），
-**不是官方固定案例答案，不随提交包分发**。
+**不是官方固定案例答案**；`selftest/` 随包提交供他人复跑，材料现造于临时目录。
 
 ## 已知限制
 
@@ -137,10 +178,23 @@ python3 selftest/run_all.py
 - A4 覆盖判据用 3 字滑窗 ≥70% + 数值全在，允许措辞改写；
   极端改写（换掉全部实体名词）仍可能判为缺失，需人工复核。
 - 英文材料的判据覆盖弱于中文（词表以中文科研写作习惯为主）。
+- A5 的全称/因果词表是有限枚举，换一种说法的越界断言（如「无一例外」）可能漏检；
+  命中项一律标 `needs_semantic_review`，**不下语义结论**。
+- 官方公开集**只发 input.json 与 common/，不含 materials/**，
+  故端到端实测用合成材料；真实评测材料上的表现无法预先验证，如实说明。
 - 不联网，只用给定材料。
 
 ## 复用
 
 纯 Python 3 标准库，无第三方依赖（本题官方 resources 只声明 5 项 data，无工具声明）。
 换案例只需换 `input.json` 与材料，脚本零参数自动发现。
-`selftest/` 不随提交包分发。
+
+`selftest/` **随包提交**，供他人独立复跑全部 238 项：
+
+```bash
+python3 selftest/run_all.py            # 238 项，任一失败退出码 1
+python3 selftest/contract_provenance_test.py   # 只跑本轮新增 96 项
+```
+
+自测材料由 `make_demo.py` 在临时目录现造，**不含任何官方固定案例答案**，
+跑完即清理，不污染工作区。

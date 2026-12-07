@@ -90,9 +90,62 @@ def numbers_check(draft, index, outline_text=''):
 
 
 def emit(out_dir, res, rc):
-    """任何退出路径都落 result.json（中断也有可核验产物）。"""
+    """任何退出路径都落 result.json（中断也有可核验产物）。
+
+    **S 维度证据层在这里统一接入**（题面 S 占 40% 权重，
+    「任务流程/边界保护/输入复用/复现记录」各半看设计与实际行为）。
+    放在唯一出口意味着 blocked / failed 路径同样留痕，
+    不会因为提前 return 就丢掉全部证据。
+
+    证据层出错只登记 error，**不拖垮主产物**：
+    discussion.md 与 result.json 是评分主路径，provenance 是附加证据。
+    """
     res.setdefault('output_path',
                    os.path.abspath(os.path.join(out_dir, 'result.json')))
+    try:
+        import provenance as pv
+        pkg = {}
+        pkg_path = os.path.join(out_dir, 'draft_package.json')
+        if os.path.isfile(pkg_path):
+            with open(pkg_path, encoding='utf-8') as fh:
+                pkg = json.load(fh)
+        extra = {}
+        for role, names in (
+                ('draft_input', ('draft.txt', 'discussion.txt', 'draft.md')),
+                ('deliverable', ('discussion.md',))):
+            for name in names:
+                p = os.path.join(out_dir, name)
+                if os.path.isfile(p):
+                    extra[role] = p
+                    break
+        for f in ((pkg.get('common_contract') or {}).get('files') or []):
+            if f.get('path'):
+                extra['common_task' if f.get('name', '').startswith('task-')
+                      else 'common_output'] = f['path']
+        payload = pv.build(pkg.get('case_path'), pkg.get('materials'),
+                           out_dir, res, extra=extra or None,
+                           missing=pkg.get('materials_missing'))
+        payload['official_contract'] = pkg.get('common_contract') or {
+            'available': False,
+            'note': '未取得起草包，官方 common/ 契约未读到（如实登记）'}
+        pv.write(out_dir, payload)
+        with open(os.path.join(out_dir, 'PROVENANCE.md'), 'w',
+                  encoding='utf-8') as fh:
+            fh.write(pv.markdown(payload))
+        res['provenance'] = {
+            'path': os.path.abspath(os.path.join(out_dir, 'provenance.json')),
+            'steps_executed': payload['task_workflow']['n_executed'],
+            'steps_total': payload['task_workflow']['n_steps'],
+            'boundary_kept': payload['boundary_protection']['n_kept'],
+            'boundary_total': payload['boundary_protection']['n_protected'],
+            'all_inputs_hashed':
+                payload['reproduction']['inputs']['all_inputs_hashed'],
+        }
+    except Exception as exc:                      # noqa: BLE001
+        res.setdefault('issues', []).append(
+            {'code': 'provenance_build_failed', 'severity': 'warning',
+             'detail': '%s: %s' % (type(exc).__name__, exc),
+             'note': '证据层失败不影响主产物；如实登记不隐瞒'})
     pd.write_json(os.path.join(out_dir, 'result.json'), res)
     return res, rc
 
@@ -135,7 +188,7 @@ def verify(pkg_path, out_dir):
             'uncertainties': [{'code': 'empty_draft',
                                'detail': '起草稿为空'}]}, 1)
 
-    au = da.audit(draft, index, tr)
+    au = da.audit(draft, index, tr, ol_text)
     nc = numbers_check(draft, index, ol_text)
     issues, uncertainties = [], []
     for v in au['violations']:

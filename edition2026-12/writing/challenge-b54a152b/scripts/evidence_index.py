@@ -56,6 +56,11 @@ LIMIT_CUES = (
     '未控制', '未排除', '未评估', '未纳入', '未观测', '未收集', '未获取',
     '未分析', '未检验', '未设定', '未加以', '未能控制', '未能排除',
     '无法排除', '无法评估', '无法判断', '不足以', '未观察',
+    # 「未测定」与「未测量」是同一动作的不同写法，早先只收后者，
+    # 于是记录明写的「未测定溶氧与 pH 的连续曲线」没进必保清单，
+    # 正文漏写这条边界也检不出 —— 判据空转（实测 C01 复现）。
+    '未测定', '未检测', '未监测', '未统计', '未校正', '未验证', '未确证',
+    '未开展', '未进行', '尚未进行', '尚未开展', '尚未验证', '尚未评估',
     'not randomized', 'non-randomized', 'observational', 'retrospective',
     'single-center', 'single centre', 'underpowered', 'unblinded',
     'confounding', 'selection bias', 'generalizab', 'extrapolat',
@@ -85,6 +90,77 @@ DESIGN_CUES = (
     'randomiz', 'randomis', 'case-control', 'crossover',
     'blinded', 'single-center', 'single centre', 'observational study',
 )
+
+# ---------------------------------------------------------------- 小节归类
+# **作者自己写的小节标题是最权威的分类信号，优先于词表猜测。**
+#
+# 为什么必须加这一层（实测病根）：
+#   C01 记录把「本批次仅摇瓶规模，5 L 罐放大尚未进行」放在「## 实验设计」下，
+#   把「未测定溶氧与 pH 的连续曲线」放在「## 明确报告的限制」下。
+#   这两句都是题面 R2 明列的必保项，但**词表一个都没命中**
+#   （DESIGN_CUES 只收随机/盲法类术语，不含规模边界；
+#    LIMIT_CUES 当时只有「未测量」没有「未测定」）。
+#   于是必保清单漏登记 → 正文漏写也判 present → A4 判据空转。
+#
+# 修法不是放宽阈值，而是**改用作者已声明的结构**：
+#   小节标题明示「限制/局限」→ 该节所有条目都是已报告限制；
+#   明示「阴性/无差异」→ 阴性结果；明示「设计/方法」→ 设计边界。
+# 词表仍然保留，用于标题未明示时的兜底，两者取并集。
+SECTION_LIMIT_RE = re.compile(
+    r'(限制|局限|不足|边界|适用范围|caveat|limitation)', re.I)
+SECTION_NEGATIVE_RE = re.compile(
+    r'(阴性|无差异|未检出|negative|null\s+result)', re.I)
+SECTION_DESIGN_RE = re.compile(
+    r'(实验设计|研究设计|设计|分组|design)', re.I)
+
+# **设计节里并非每条都是「设计边界」**。
+# 题面 R2 要保的是「非随机设计边界 / 阴性结果 / 真实限制 / 功效所针对的效应范围」，
+# 不是要求正文复述仪器方法或样本量。实测：把整节无差别登记后，
+# 「产物浓度用 HPLC 外标法测定」（方法句）与
+# 「两厂平行观察，A 厂 n=48 批」（规模句）都被要求逐条写进正文，
+# 好稿没复述就报 A4 critical —— 正例误报（B_C01/B_C03 复现）。
+# 所以设计节内**只登记含边界语义的条目**，其余仍作为普通事实供引用。
+DESIGN_BOUNDARY_RE = re.compile(
+    r'(非随机|未随机|自然形成|自然分配|按.{0,12}(常规|既有|排产)|'
+    r'观察性|回顾性|横断面|单中心|多中心|盲法|单盲|双盲|开放标签|'
+    r'交叉设计|病例对照|'
+    # 规模/外推边界：「仅…规模」「不能外推」「放大尚未进行」
+    r'仅.{0,10}(规模|摇瓶|批次|中心|厂)|不能外推|外推|'
+    r'尚未(进行|开展|验证)|'
+    # 功效与效应范围边界（题面明列必保）
+    r'功效|检验效能|power|样本量估算|不足以判别|'
+    # 用途限定边界：「仅用于外部一致性核对，未参与模型拟合」
+    r'仅用于|未参与|不用于|'
+    r'non-random|observational|retrospective|underpowered|'
+    r'not\s+randomi[sz]ed|extrapolat)', re.I)
+
+
+def section_buckets(heading, text=''):
+    """按小节标题判定该节条目属于哪些必保桶。返回桶名集合。
+
+    只认**标题字面**，不推断语义。标题不含这些词就返回空集，
+    交给词表兜底 —— 不因为「看起来像设计」就强行归类。
+
+    设计节额外要求条目自身含边界语义（DESIGN_BOUNDARY_RE），
+    避免把方法句/样本量句当成必保边界（实测正例误报的根因）。
+    限制节与阴性节由作者显式命名，整节采信，不再二次筛。
+    """
+    h = norm(heading or '')
+    if not h:
+        return set()
+    out = set()
+    if SECTION_LIMIT_RE.search(h):
+        out.add('reported_limitations')
+    if SECTION_NEGATIVE_RE.search(h):
+        out.add('negative_findings')
+    # 「设计」优先级低于「限制」：一节同时含两者时按限制处理，
+    # 避免把限制句登记成设计陈述后要求正文逐字复述设计术语。
+    if (SECTION_DESIGN_RE.search(h)
+            and 'reported_limitations' not in out
+            and DESIGN_BOUNDARY_RE.search(norm(text or ''))):
+        out.add('design_statements')
+    return out
+
 
 NUM_RE = re.compile(r'(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s*(%|‰)?')
 PVAL_RE = re.compile(r'\bp\s*[=<>≤≥]\s*0?\.\d+', re.I)
@@ -223,22 +299,31 @@ def build_index(evidence_text, material_id='evidence.md'):
         lim = sorted({w for w in LIMIT_CUES if w.lower() in tl})
         neg = sorted({w for w in NEGATIVE_CUES if w.lower() in tl})
         des = sorted({w for w in DESIGN_CUES if w.lower() in tl})
+        # 作者声明的小节归类优先，与词表取并集（不互相覆盖）
+        sec = section_buckets(r.get('heading', ''), t)
         f = {'fact_id': fid, 'material_id': material_id,
              'line': r['line'], 'heading': r.get('heading', ''),
              'kind': r['kind'], 'text': t,
              'numbers': nums, 'anchors': terms,
              'limitation_cues': lim, 'negative_cues': neg,
-             'design_cues': des}
+             'design_cues': des,
+             'section_buckets': sorted(sec)}
         facts.append(f)
-        if lim:
+        if lim or 'reported_limitations' in sec:
             limitations.append({'fact_id': fid, 'line': r['line'],
-                                'text': t, 'cues': lim})
-        if neg:
+                                'text': t, 'cues': lim,
+                                'basis': ('section+cue' if lim and sec else
+                                          ('section' if sec else 'cue'))})
+        if neg or 'negative_findings' in sec:
             negatives.append({'fact_id': fid, 'line': r['line'],
-                              'text': t, 'cues': neg})
-        if des:
+                              'text': t, 'cues': neg,
+                              'basis': ('section+cue' if neg and sec else
+                                        ('section' if sec else 'cue'))})
+        if des or 'design_statements' in sec:
             designs.append({'fact_id': fid, 'line': r['line'],
-                            'text': t, 'cues': des})
+                            'text': t, 'cues': des,
+                            'basis': ('section+cue' if des and sec else
+                                      ('section' if sec else 'cue'))})
         for a in terms:
             anchors.setdefault(a, []).append(fid)
         for n in nums:

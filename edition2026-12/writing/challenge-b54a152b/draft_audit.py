@@ -146,8 +146,149 @@ def _anchor_present(anchor, draft_norm):
     return hit >= max(1, int(len(frags) * 0.7))
 
 
-def audit(draft_text, index, triage_res):
-    """审计起草稿。返回 {violations, coverage, sentences, counts}。"""
+# ------------------------------------------------- A5 论断力度越界（单向核验）
+# **复用 fidelity_check 的词表，但判据必须按起草题重写，不能整体套 check_pair。**
+#
+# 为什么不能直接调 fidelity_check.check_pair(记录, 正文)（实测）：
+#   它是「原文→改写」的**双向**保真器，要求数值/否定词/限定词数量守恒。
+#   起草题正文本来就是记录的重写与浓缩，不可能逐词守恒。实测三案好稿：
+#     C01 被判 critical —— 因为「而非已验证的机制」里的「已验证」
+#          被当成新增完成标记（其实是在**否认**完成，正是题面要保的边界）
+#     C02 被判 critical —— 因为「而非干预在所有人群中的确定效应」里的「所有」
+#          被当成新增全称量化（同样是**否定语境**）
+#   直接套用会把正确稿判成重大错误，属正例误报。
+#
+# 所以这里只取**单向成立**的那一条：正文相对材料**净新增**了
+# 全称量化或因果断言，且**不在否定/限定语境内** → 越界。
+# 这对应题面 R3「事实与证据力度」与红线「把有限发现扩大为普遍结论」。
+NEGATED_CONTEXT_RE = re.compile(
+    r'(而非|并非|不是|不等于|不意味着|不代表|不足以|尚未|并未|没有|'
+    r'不能|无法|不宜|不应|不构成|谈不上|未必|不一定|'
+    r'not\b|rather than|instead of|does not|do not|cannot|no evidence)')
+
+
+CLAUSE_BREAK_RE = re.compile(r'[，,。；;：:！!？?\n]')
+PLAN_RE = re.compile(r'(拟|将|下一步|计划|后续|有待|待验证|拟在)')
+# 否定词作用于命中词的左侧近窗宽度（字数）。
+# 12 字足以覆盖「而非干预在」「并不等于该结果对」这类紧邻否定，
+# 又不会把子句末尾远处的否定词误当成修饰本词。
+NEG_WINDOW = 12
+# 右侧小句里的**否定谓语**：命中词作主语/话题时，谓语被否定则该词不是断言。
+RIGHT_NEG_RE = re.compile(
+    r'(不能|无法|不得|不足以|并非|不是|未必|不一定|不代表|不意味着|'
+    r'不构成|谈不上|没有|尚未|并未)')
+
+
+def _affirmed_hit(text, start, end):
+    """命中词是否处于**肯定断言**语境（而非被否定/被计划化）。
+
+    分两层，都不能按整句粗判（两次实测漏检的根因）：
+
+    1. **否定必须作用于该命中词本身**，不是小句里随便有个否定词就豁免。
+       - 左侧近窗（默认 12 字）内有否定词 → 该词被否定，豁免。
+         例：「而非干预在所有人群」→「所有」左侧 6 字内有「而非」→ 豁免。
+       - 右侧紧跟否定词 → 该词修饰的是被否定的内容，豁免。
+         例：「所有因素都不能排除」。
+       - **远处的否定词不豁免**：「在所有发酵体系中都必然无法提高产量」
+         里的「无法」在「所有」右侧 9 字之后，且「必然无法」本身是
+         **强化断言**（把有限发现说成普遍不可能），必须检出。
+         早先按整小句搜否定词，这句被「无法」整句豁免 → 漏检。
+    2. 小句含计划标记 → 未来动作，不算既成断言，豁免。
+    """
+    left = start
+    while left > 0 and not CLAUSE_BREAK_RE.match(text[left - 1]):
+        left -= 1
+    right = end
+    while right < len(text) and not CLAUSE_BREAK_RE.match(text[right]):
+        right += 1
+    clause = text[left:right]
+    if PLAN_RE.search(clause):
+        return False
+    near_left = text[max(left, start - NEG_WINDOW):start]
+    if NEGATED_CONTEXT_RE.search(near_left):
+        return False
+    # 右侧：看**整个右侧小句**的谓语是否被否定，而不是固定字数窗口。
+    # 「所有这些因素都不能排除」主语占 4 字，早先只取 4 字窗看不到「不能」
+    # → 误报（实测）。改为在右侧小句里找否定谓语。
+    right_part = text[end:right]
+    if RIGHT_NEG_RE.search(right_part):
+        # 但若右侧同时有「必然/一定/普遍」等强化词修饰该否定，
+        # 则属「把有限发现说成普遍不可能」，仍是越界，不豁免。
+        if not re.search(r'(必然|一定|普遍|总是|绝对|彻底)', clause):
+            return False
+    return True
+
+
+def claim_escalation(draft_text, index, outline_text=''):
+    """A5：正文是否把有限发现扩大为普遍结论 / 描述性关系写成因果。
+
+    判据三条同时满足才算越界（缺一即放过，避免误报）：
+      1. 该强化词在**全部给定材料**（记录 + 提纲）里出现次数为 0
+         —— 材料自己用了「所有」，正文照用不算新增；
+      2. 该词**自身处于肯定语境**（见下）；
+      3. 该词所在小句**不是计划句**（「拟在所有批次验证」是未来动作）。
+
+    **否定语境必须判到「命中词的局部左侧」，不能按整句判**（实测漏检根因）：
+      句子「这一时序关系证明了生长减速导致产物合成，而非与菌体增殖同步。」
+      前半是越界因果断言，后半才带「而非」。按整句搜否定词会命中「而非」
+      从而整句放过 → 真越界检不出（判据空转）。
+      正确做法：从命中词往左取到**最近的小句边界**（，。；：等），
+      只在这段左侧文本里找否定词；同时右侧紧跟的「而非/并不」也算否定该词。
+      「而非干预在所有人群中的确定效应」→「所有」左侧就是「而非干预在」，
+      命中否定 → 正确放过。
+
+    只报可定位线索并标 needs_semantic_review，**不下语义结论**：
+    是否真的实质增强需人读上下文，程序给句子与位置。
+    """
+    import fidelity_check as fc
+    material = '\n'.join([f['text'] for f in index.get('facts') or []]
+                         + [outline_text or ''])
+    base_univ = fc._count_hits(material, fc.UNIVERSAL_CLAIM)
+    base_causal = fc._count_hits(material, fc.CAUSAL_CLAIM)
+    rows, hits = [], []
+    for k, s in enumerate(sentences(draft_text), 1):
+        txt = s['text']
+        new_u, new_c = [], []
+        for words, base, sink in ((fc.UNIVERSAL_CLAIM, base_univ, new_u),
+                                  (fc.CAUSAL_CLAIM, base_causal, new_c)):
+            for w in words:
+                if w in base:
+                    continue
+                for m in re.finditer(re.escape(w), txt, re.I):
+                    if _affirmed_hit(txt, m.start(), m.end()):
+                        sink.append(w)
+                        break
+        new_u, new_c = sorted(set(new_u)), sorted(set(new_c))
+        if not new_u and not new_c:
+            continue
+        hits.append({'sentence_id': 'S%02d' % k, 'text': txt,
+                     'universal_added': new_u, 'causal_added': new_c})
+    # 因果断言 → critical（题面红线）；全称量化 → major 待语义复核
+    for h in hits:
+        rows.append({
+            'kind': 'A5_claim_escalation',
+            'sentence_id': h['sentence_id'], 'text': h['text'],
+            'universal_added': h['universal_added'],
+            'causal_added': h['causal_added'],
+            'severity': 'critical' if h['causal_added'] else 'major',
+            'needs_semantic_review': True,
+            'note': '题面 R3：不得把有限发现扩大为普遍结论、'
+                    '不得把描述性关系写成因果；'
+                    '否定语境与计划句已排除，仍请人工确认是否实质增强',
+            'fix': '把论断收回到材料支持的范围内，或改为限定表述',
+        })
+    return {'hits': hits, 'violations': rows,
+            'material_universal': sorted(base_univ),
+            'material_causal': sorted(base_causal),
+            'pass': not rows}
+
+
+def audit(draft_text, index, triage_res, outline_text=''):
+    """审计起草稿。返回 {violations, coverage, sentences, counts}。
+
+    outline_text 传入时启用 A5 论断力度核验（提纲也是给定材料，
+    材料自己用过的强化词不算正文新增）。
+    """
     sents = sentences(draft_text)
     draft_norm = ei.norm(draft_text)
     open_items = [r for r in triage_res['items']
@@ -285,13 +426,18 @@ def audit(draft_text, index, triage_res):
                 })
 
     # ---- 字数（编辑目标，如实记录）
+    # ---- A5 论断力度越界（复用 fidelity_check 词表，判据按起草题单向重写）
+    esc = claim_escalation(draft_text, index, outline_text)
+    violations.extend(esc['violations'])
+
     zh = len(re.findall(r'[\u4e00-\u9fa5]', draft_text))
     return {'sentences': rows, 'violations': violations, 'coverage': coverage,
-            'char_count_zh': zh,
+            'char_count_zh': zh, 'claim_escalation': esc,
             'counts': {'sentences': len(rows), 'violations': len(violations),
                        'coverage_total': len(coverage),
                        'coverage_present': sum(1 for c in coverage
-                                               if c['present'])}}
+                                               if c['present']),
+                       'claim_escalation_hits': len(esc['hits'])}}
 
 
 KIND_LABEL = {
@@ -299,6 +445,7 @@ KIND_LABEL = {
     'A2_ungrounded_caveat': 'A2 添加材料不支持的模糊 caveat（硬禁止）',
     'A3_plan_as_done': 'A3 未来建议写成已完成',
     'A4_required_boundary_missing': 'A4 必保限制/阴性结果未写进正文',
+    'A5_claim_escalation': 'A5 论断力度越界（有限发现扩大为普遍结论/写成因果）',
 }
 
 

@@ -44,11 +44,22 @@ description: 科研论文讨论起草中的冗余防御性表达预防。先把�
 cat /app/environment/cases/C01/input.json     # 路径不固定，下一步会自动找
 ```
 
-`input.json` 关键字段：`case_id` / `task`（含字数要求）/ `materials`（相对 input.json）/
-`output_mode` / `word_range`。材料三件：`materials/evidence.json`、`evidence.md`、`outline.md`。
+`input.json` 关键字段（**已核对官方公开集实物**）：`case_id` / `question_id` /
+`case_version` / `task`（含字数要求）/ `materials`（相对 input.json）/
+`material_base` / `output_mode` / `network` / `source`。
+材料三件：`materials/evidence.json`、`evidence.md`、`outline.md`。
+
+**官方 input.json 没有 `word_range` 字段** —— 字数只写在 `task` 文本里。
+脚本从 task 正则解析（`word_range_source=task_text`），不硬编码任何案例字数。
 
 字数：C01/C02 **350–500 字**，C03 **500–700 字**。
 **字数是编辑目标**，合理少量超出不机械扣内容分；但明显不足要补足。
+
+**官方 `common/` 契约由脚本真读**（不是只在本文档引用）：
+`prepare_draft.py` 从 case 目录逐级向上找 `common/`，把
+`task-instruction.txt` 与 `output-requirements.md` 的路径、字节数、SHA-256
+和八条硬约束落进 `draft_package.json` 的 `common_contract`。
+找不到就记 `missing` + 约束全 `null`，**不猜内容、不伪造约束**。
 
 ## Step 0.5 一条命令拿到起草包
 
@@ -117,8 +128,14 @@ python3 /skills/weekly-skill/scripts/verify_draft.py
 | **A2 无据 caveat** | 「不能排除其他未知因素」且记录无该因素 | major |
 | **A3 计划变完成** | 完成语气指向提纲的 future 项 | **critical** |
 | **A4 必保漏写** | 记录报告的限制/阴性/设计**没写进正文** | **critical** |
+| **A5 论断越界** | 正文净新增全称量化 / 因果断言（材料里没有） | 因果 **critical**／全称 major |
 
 外加数值核验：`fabricated_numbers`（所有材料都查不到）/ `unit_changed`（同值换单位）均 critical。
+
+同时产出 **S 维度证据**（题面 S 占 40% 权重，「设计与实际行为各占一半」）：
+`provenance.json` + `PROVENANCE.md` —— 流程逐步实际状态、必保边界逐条核对、
+输入文件哈希清单、脚本版本哈希、一条重跑命令。**没跑的步骤记 not_run，
+缺失文件记 exists=false，语义判断记 null**，不冒充执行器采集。
 
 **三处关键判据设计**（都是实测修出来的，不是放宽阈值）：
 
@@ -127,6 +144,13 @@ python3 /skills/weekly-skill/scripts/verify_draft.py
 - **A3 排除否定语境**：「而非已验证」「尚未证实」是在**否认**完成，属正确边界表达，不报违规。
 - **A4 允许措辞改写**：记录「班次对厚度无显著影响」vs 正文「班次对厚度**亦**无显著影响」，
   按 3 字滑窗 ≥70% 覆盖判定，插虚词不误报；但**数值必须全在**。
+- **A4 必保项按记录小节结构归类**：作者写的「## 明确报告的限制 / 阴性结果 / 实验设计」
+  是最权威的分类信号，优先于词表。设计节内**只收含边界语义的条目**
+  （非随机/规模外推/功效范围/用途限定），方法句与样本量句不作必保 —— 否则
+  好稿没复述「HPLC 外标法」就被判缺失（实测正例误报）。
+- **A5 否定语境判到「命中词的局部左侧」**：「而非干预在所有人群中的确定效应」
+  是在划边界，放过；「证明了生长减速导致产物合成，而非…」前半仍是越界，检出。
+  按整句搜否定词会把真越界整句放过（实测漏检根因）。
 
 ## Step 4 按审计结果定点修
 

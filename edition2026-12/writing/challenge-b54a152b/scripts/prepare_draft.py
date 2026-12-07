@@ -12,6 +12,7 @@ Skill 在 harness 里根本跑不起来。
 """
 import json
 import os
+import re
 import sys
 
 import evidence_index as ei
@@ -101,6 +102,115 @@ def pick(materials, *names):
     return None
 
 
+# ---------------------------------------------------------------- 官方共用契约
+# **本题与同系列改稿题的接口不同，必须按实测形态实现，不能照搬**：
+#   改稿题 input.json 里有 common_task / common_output 字段直接给相对路径；
+#   **本题官方 input.json 没有这两个字段**（实测三案字段只有
+#    case_id/question_id/case_version/task/materials/material_base/
+#    output_mode/network/source）。
+#   题面只说「公共任务说明与输出要求见 environment/common/」，
+#   所以必须**按目录约定向上找 common/**，而不是读不存在的字段。
+COMMON_FILES = ('task-instruction.txt', 'output-requirements.md')
+
+
+def find_common(case_path):
+    """从 case 目录逐级向上找 common/，返回真实读到的契约文件。
+
+    官方 staged_path 是 resources/common/*，运行时可能落在
+    /app/environment/common 或 /app/common，故按祖先目录 + 常见根双路找。
+    找不到就如实记 missing，**不猜内容、不伪造约束**。
+    """
+    out = {'available': False, 'files': [], 'missing': [], 'searched': []}
+    bases = []
+    if case_path:
+        d = os.path.dirname(os.path.abspath(case_path))
+        for _ in range(5):
+            bases.append(d)
+            parent = os.path.dirname(d)
+            if parent == d:
+                break
+            d = parent
+    for root in SEARCH_ROOTS:
+        if os.path.isdir(root):
+            bases.append(os.path.abspath(root))
+    seen = set()
+    for name in COMMON_FILES:
+        hit = None
+        for b in bases:
+            if b in seen and name in seen:
+                continue
+            for cand in (os.path.join(b, 'common', name),
+                         os.path.join(b, 'resources', 'common', name),
+                         os.path.join(b, name)):
+                ap = os.path.abspath(cand)
+                out['searched'].append(ap)
+                if os.path.isfile(ap):
+                    hit = ap
+                    break
+            if hit:
+                break
+        if not hit:
+            out['missing'].append(name)
+            continue
+        try:
+            with open(hit, encoding='utf-8') as fh:
+                txt = fh.read()
+        except OSError:
+            out['missing'].append(name)
+            continue
+        import hashlib
+        out['files'].append({
+            'name': name, 'path': hit,
+            'bytes': len(txt.encode('utf-8')),
+            'sha256': hashlib.sha256(txt.encode('utf-8')).hexdigest(),
+            'text': txt})
+        seen.add(hit)
+    out['available'] = bool(out['files'])
+    return out
+
+
+def contract_constraints(common):
+    """从官方契约原文字面提取硬约束。提不出记 None 待复核，不写 True 冒充。
+
+    判据全部锚定**官方原文的实际措辞**（已核对 sha256）：
+      output-requirements.md：「主响应为完整论文讨论正文，不包JSON，
+        不另附自评、改动或来源表」「没有独立通道的字段保持null，
+        不要求选手伪造记录」「不以Skill发现/加载次数代替实际结果质量」
+        「原始主响应按整体核对，不选择多个候选中的最好版本」
+      task-instruction.txt：「仅使用当前给定材料，不联网」
+        「无需主响应JSON或自评表」「案例间不共享历史」
+    """
+    blob = '\n'.join(f['text'] for f in common.get('files') or [])
+
+    def hit(*pats):
+        if not blob:
+            return None
+        return any(re.search(p, blob) for p in pats)
+
+    return {
+        'natural_text_only': hit(r'主响应为完整.{0,8}正文', r'不包\s*JSON'),
+        'no_self_review_table': hit(r'不另附自评', r'无需主响应JSON或自评表'),
+        'materials_only_no_network': hit(r'仅使用当前给定材料', r'不联网'),
+        'no_shared_history': hit(r'案例间不共享历史'),
+        'null_when_no_channel': hit(r'保持\s*null', r'不要求选手伪造'),
+        'no_load_count_as_quality': hit(r'不以Skill发现/加载次数代替'),
+        'whole_response_judged': hit(r'按整体核对', r'不选择多个候选'),
+        'report_real_gaps': hit(r'如实指出实际缺口', r'不编造事实或执行证明'),
+    }
+
+
+WORD_RE = re.compile(r'(\d{2,4})\s*[—\-–~至]\s*(\d{2,4})\s*字')
+
+
+def word_target_from_task(task):
+    """从 task 文本解析字数范围。官方 input.json **无 word_range 字段**，
+    字数只写在 task 里（C01/C02「350—500字」、C03「500—700字」）。
+    解析不到返回 None，交下游如实标待复核，不硬编码任何案例的字数。
+    """
+    m = WORD_RE.search(task or '')
+    return [int(m.group(1)), int(m.group(2))] if m else None
+
+
 def read_any(path):
     if path.lower().endswith('.docx'):
         import docx_read
@@ -127,13 +237,36 @@ def build_package(case_path, case, out_dir):
     if not ev_path:
         issues.append({'code': 'no_evidence_material', 'severity': 'blocked',
                        'detail': '找不到研究记录，无法起草'})
+    # 官方 common/ 契约真读（题面明写「公共任务说明与输出要求见
+    # environment/common/」）。早先只在 SKILL.md 引用、脚本零实现。
+    common = find_common(case_path)
+    if not common['available']:
+        issues.append({'code': 'common_contract_unavailable',
+                       'severity': 'warning',
+                       'detail': '未找到 common/ 契约文件，'
+                                 '交付形态按 input.json 的 output_mode 判定',
+                       'missing': common['missing']})
+    # **官方 input.json 没有 word_range 字段**（实测三案），
+    # 字数写在 task 文本里。早先读 case['word_range'] 恒为 None，
+    # 靠下游正则兜底才没崩；这里显式解析并如实标注来源。
+    wt = word_target_from_task(case.get('task', ''))
     pkg = {'case_id': case.get('case_id') or 'unknown',
            'question_id': case.get('question_id'),
+           'case_version': case.get('case_version'),
            'task': case.get('task', ''),
            'output_mode': case.get('output_mode'),
-           'word_range': case.get('word_range'),
+           'network': case.get('network'),
+           'word_range': wt,
+           'word_range_source': ('task_text' if wt else None),
+           'word_range_field_in_input': 'word_range' in case,
            'case_path': case_path, 'materials': materials,
            'materials_missing': missing, 'output_dir': out_dir,
+           'common_contract': {
+               'available': common['available'],
+               'files': [{k: v for k, v in f.items() if k != 'text'}
+                         for f in common['files']],
+               'missing': common['missing'],
+               'constraints': contract_constraints(common)},
            'issues': issues}
     if not ev_path:
         pkg['status'] = 'blocked'
