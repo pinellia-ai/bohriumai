@@ -2,12 +2,13 @@
 # -*- coding: utf-8 -*-
 """G01 一体化自测编排器（**自包含**：自己造材料，不依赖包外目录）。
 
-五步：
+六步：
   1 make_demo        造真实风格系列 SVG + 素材 + 映射 + 14 个场景
   2 regression_test  正例零误报 / 坏例全检出 / 退出码分层
   3 invariance_test  科学内容保留 / 统一性探针 / 跨种子一致 / 素材真实性 / 复用幂等
   4 audit_test       审计器正例零误报 + 23 项篡改检出 + 边界退出码
   5 autodiscover_test 零参数自动发现（含无 case.json）
+  6 manifest_test    官方 input_manifest 四案 + 文件对账 + 保留例外优先（53 项）
 
 用法：python3 selftest/run_all.py [--workdir DIR]
 默认在系统临时目录建工作区，跑完保留产物路径供查看（不删）。
@@ -75,6 +76,17 @@ def main():
             bad.append('5 自动发现')
     else:
         print('SKIP 缺 autodiscover_test.py')
+
+    # 6 官方 input_manifest 层（按真实公开集形态造材料：四案 + exception 保留例外）
+    #    这一套自包含、自己找包根，不复制到工作区（避免 PKG 路径失效）。
+    print('\n===== 6 官方 input_manifest 层 =====', flush=True)
+    mt = os.path.join(HERE, 'manifest_test.py')
+    if os.path.isfile(mt):
+        r = subprocess.run([sys.executable, mt], cwd=HERE)
+        if r.returncode != 0:
+            bad.append('6 manifest 层')
+    else:
+        print('SKIP 缺 manifest_test.py')
 
     print('\n工作区（产物保留）：%s' % work)
     if bad:

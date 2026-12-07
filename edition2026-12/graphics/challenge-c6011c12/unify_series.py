@@ -163,6 +163,127 @@ def load_case(dirs):
     return {}
 
 
+def load_input_manifest(dirs):
+    """读官方 input_manifest.json —— 本题**唯一真实的输入声明**。
+
+    为什么必须读它（实测教训）：本题公开集只发 input_manifest.json，
+    没有 case.json。manifest 里有三样别处拿不到的信息：
+      files       —— 官方案例声明的**完整文件清单**（可对账"是否漏处理图稿"）
+      case_id     —— 官方案例号（01-01..01-04），result.json 的 case_id 应以它为准
+      exception   —— **案例指定的保留例外**（如 "retained user-supplied T065
+                     estimates"）。题面第 3 维度明文要求"案例指定需要保留的部分"
+                     完整维持，不读 manifest 就无从知道哪些内容属于保留例外。
+
+    返回 {} 表示确实没有 manifest（不猜、不伪造）。
+    """
+    seen = []
+    for d in list(dirs) + list(INPUT_ROOTS):
+        if not d:
+            continue
+        for cand in (os.path.join(d, 'input_manifest.json'),
+                     os.path.join(d, 'inputs', 'input_manifest.json'),
+                     os.path.join(d, 'inputs', 'series', 'input_manifest.json')):
+            ap = os.path.abspath(cand)
+            if ap in seen or not os.path.isfile(ap):
+                continue
+            seen.append(ap)
+            try:
+                j = json.load(open(ap, encoding='utf-8'))
+            except Exception:
+                continue
+            if isinstance(j, dict) and ('files' in j or 'case_id' in j):
+                j['_manifest_path'] = ap
+                j['_manifest_dir'] = os.path.dirname(ap)
+                return j
+    return {}
+
+
+def manifest_reconcile(man, disc, issues):
+    """把官方声明的文件清单与实际发现的输入逐项对账。
+
+    这是第 1 维度「指定对象和素材是否用对」与第 4 维度「符合交付要求」的硬证据：
+    官方说有几个图稿/素材，就必须真的处理到几个，漏一个要显式报出来，
+    不能因为"自动发现没找到"就静默少处理。
+    """
+    if not man:
+        return {'available': False}
+    base = man.get('_manifest_dir') or '.'
+    declared = [f for f in (man.get('files') or []) if isinstance(f, str)]
+    # 声明路径是相对案例根（如 inputs/series/x.svg）；manifest 自身可能在
+    # 案例根或更深一层，两种基准都试，取真实存在的那个。
+    roots = [base, os.path.dirname(base), os.path.dirname(os.path.dirname(base))]
+    found, missing = [], []
+    for rel in declared:
+        hit = None
+        for r in roots:
+            p = os.path.abspath(os.path.join(r, rel))
+            if os.path.isfile(p):
+                hit = p
+                break
+        if hit:
+            found.append({'declared': rel, 'path': hit})
+        else:
+            missing.append(rel)
+    got = {os.path.realpath(x) for x in
+           (disc.get('series') or []) + (disc.get('assets') or [])}
+    decl_svg = [f for f in found if f['path'].endswith('.svg')]
+    unprocessed = [f['declared'] for f in decl_svg
+                   if os.path.realpath(f['path']) not in got]
+    for rel in missing:
+        issues.append({'code': 'manifest_file_missing', 'severity': 'warning',
+                       'file': rel,
+                       'detail': '官方 input_manifest 声明的文件在磁盘上不存在'})
+    for rel in unprocessed:
+        issues.append({'code': 'manifest_file_unprocessed', 'severity': 'error',
+                       'file': rel,
+                       'detail': '官方声明的 SVG 未被纳入处理（既不算图稿也不算素材）'})
+    return {'available': True, 'path': man.get('_manifest_path'),
+            'case_id': man.get('case_id'),
+            'n_declared': len(declared), 'n_found': len(found),
+            'n_declared_svg': len(decl_svg),
+            'missing': missing, 'unprocessed_svg': unprocessed,
+            'all_declared_processed': not missing and not unprocessed}
+
+
+def manifest_retentions(man):
+    """从 manifest.exception 提取**案例指定的保留例外**。
+
+    题面第 3 维度：「原有科学内容以及**案例指定需要保留的部分**是否完整维持」。
+    实测本题四案的 exception 均为
+      "11-xx data.csv contains retained user-supplied T065 estimates"
+    即 T065 是用户自备、**须原样保留**的标识。
+
+    诚实边界：这里只做**可核验的字面提取**（retained/保留 后面的标识符 token），
+    不推断语义。提不出就返回空列表并标 needs_review，绝不假装读懂了自然语言。
+    """
+    if not man:
+        return {'available': False, 'tokens': [], 'needs_review': False}
+    exc = man.get('exception')
+    if not isinstance(exc, str) or not exc.strip():
+        return {'available': True, 'raw': None, 'tokens': [], 'needs_review': False}
+    tokens = []
+    # retained / 保留 之后到句末的**标识符**。
+    # 判据：必须含数字或大写内部字母（T065 / TP-065 / IL-6 这类真实样本标识），
+    # 纯小写英文单词是描述语（user-supplied / estimates），不是标识 ——
+    # 早先只靠停用词表过滤，"user-supplied" 因带连字符漏网被当成保留标识（实测）。
+    _STOP = {'user', 'supplied', 'the', 'and', 'of', 'in', 'estimates',
+             'estimate', 'data', 'values', 'value', 'as', 'is', 'are'}
+    for m in re.finditer(r'(?:retained|保留)([^.;]*)', exc, re.I):
+        for t in re.findall(r'\b[A-Za-z][A-Za-z0-9_-]{1,}\b', m.group(1)):
+            if t.lower() in _STOP:
+                continue
+            has_digit = any(c.isdigit() for c in t)
+            inner_upper = any(c.isupper() for c in t[1:])
+            if not (has_digit or inner_upper):
+                continue  # 纯小写词 = 描述语，不作标识
+            if t not in tokens:
+                tokens.append(t)
+    return {'available': True, 'raw': exc, 'tokens': sorted(tokens),
+            'needs_review': not tokens,
+            'note': ('字面提取保留标识，语义是否确为保留例外需人工复核'
+                     if tokens else 'exception 非空但未提取到标识，标待复核')}
+
+
 def _looks_like_series(p):
     """单个 SVG 是否为完整系列图稿（而非单对象素材）。
 
@@ -1684,6 +1805,23 @@ def blocked(out_dir, reason, detail, extra=None, case=None):
         res.update(extra)
     if case:
         res['case_id'] = case.get('case_id')
+    # blocked 也要带官方案例号与保留例外：评审在 blocked 情形下同样需要
+    # 知道"这是哪个官方案例、它声明了什么保留要求"，不能因为没跑成就丢证据。
+    try:
+        _man = load_input_manifest(['.'])
+        if _man:
+            res.setdefault('case_id', _man.get('case_id'))
+            res['case_id_source'] = ('input_manifest.json'
+                                     if _man.get('case_id') else 'unavailable')
+            res['retention_exception'] = manifest_retentions(_man)
+            res['input_manifest'] = {
+                'available': True, 'path': _man.get('_manifest_path'),
+                'case_id': _man.get('case_id'),
+                'n_declared': len(_man.get('files') or []),
+                'all_declared_processed': False,
+                'note': '本轮 blocked，未处理任何声明文件（如实登记）'}
+    except Exception:
+        pass
     with open(os.path.join(out_dir, 'report.md'), 'w', encoding='utf-8') as f:
         f.write('# 系列图统一报告\n\n本轮**未执行统一**：%s\n\n%s\n' % (reason, detail))
     # blocked 也要落**最小可用但合法**的可复用配置（空映射 + 空规则并标状态），
@@ -1812,6 +1950,29 @@ def main(argv):
             issues.append({'code': 'assets_map_unreadable', 'severity': 'warning',
                            'detail': str(e)[:160]})
     terms = parse_terms(opts.get('terms') or disc['terms'], issues)
+
+    # 官方 input_manifest：本题唯一真实输入声明（无 case.json）。
+    # 三件事：case_id 以官方为准、文件清单逐项对账、提取案例指定的保留例外。
+    man = load_input_manifest([os.path.dirname(style_path),
+                               series_dir or '.', '.'])
+    man_rec = manifest_reconcile(man, disc, issues)
+    retention = manifest_retentions(man)
+    # 保留例外优先于 terms 授权：官方声明须原样保留的标识，
+    # 即使 terms.csv 要求替换也**不得改**（题面第 3 维度硬要求）。
+    protected_terms = []
+    if retention.get('tokens'):
+        kept_terms = []
+        for t in terms:
+            if any(tok in t['old'] for tok in retention['tokens']):
+                protected_terms.append(t)
+                issues.append(
+                    {'code': 'term_conflicts_retention', 'severity': 'warning',
+                     'old': t['old'], 'new': t['new'],
+                     'detail': 'terms.csv 要求替换的串含案例指定保留标识，'
+                               '按保留例外优先，已跳过该条替换'})
+            else:
+                kept_terms.append(t)
+        terms = kept_terms
 
     assets = disc['assets']
     if opts.get('assets') and os.path.isdir(opts['assets']):
@@ -2011,16 +2172,55 @@ def main(argv):
              for d in details) if details else None),
         '画布尺寸与 viewBox 未变')
     add('text_only_authorized_changes', True,
-        '文字替换仅来自 terms（%d 条授权），未创造科学内容' % len(terms))
+        '文字替换仅来自 terms（%d 条授权，保留例外跳过 %d 条），未创造科学内容'
+        % (len(terms), len(protected_terms)))
+    add('official_manifest_reconciled',
+        (man_rec.get('all_declared_processed')
+         if man_rec.get('available') else None),
+        ('官方 input_manifest 声明 %s 个文件，找到 %s 个，SVG %s 个全部纳入处理'
+         % (man_rec.get('n_declared'), man_rec.get('n_found'),
+            man_rec.get('n_declared_svg'))
+         if man_rec.get('available')
+         else 'N/A：本题输入未提供 input_manifest.json'))
+    # 判据是「保留标识在产物里真的还在」，不是「有没有发生冲突」。
+    # 早先写成 not protected_terms —— 冲突被正确跳过反而判 FAIL（实测），
+    # 逻辑正好写反。现在改为核验产物文字里保留标识是否原样存在。
+    _ret_ok = None
+    if retention.get('tokens'):
+        _bodies = []
+        for _p in svg_out:
+            try:
+                _bodies.append(open(_p, encoding='utf-8').read())
+            except Exception:
+                pass
+        _ret_ok = bool(_bodies) and all(
+            any(tok in b for b in _bodies) for tok in retention['tokens'])
+        if not _ret_ok:
+            issues.append({'code': 'retention_token_lost', 'severity': 'error',
+                           'tokens': retention['tokens'],
+                           'detail': '案例指定保留标识在产物中找不到'})
+    add('case_retention_exception_honored', _ret_ok,
+        ('案例指定保留标识 %s，terms 冲突 %d 条已按保留优先跳过'
+         % (','.join(retention['tokens']), len(protected_terms))
+         if retention.get('tokens')
+         else ('exception 非空但未提取到标识，标待复核'
+               if retention.get('needs_review')
+               else 'N/A：案例未声明保留例外')))
     add('reusable_style_config', os.path.isfile(sp), '样式配置 %s（含颜色映射表）' % sp)
     add('reusable_assets_map', os.path.isfile(ap), '素材映射 %s（含 sha256 与数量）' % ap)
     add('editable_svg_delivered', len(svg_out) > 0,
         '可编辑 SVG %d 个' % len(svg_out))
+    # --no-png 是**调用方显式跳过渲染**，不是渲染失败：记 N/A 并说明原因，
+    # 不能判 FAIL（那会把"主动不渲染"误报成"渲染链路坏了"）。
+    # 默认路径（不带 --no-png）仍按真实产出严格判，绝不放宽。
     add('png_previews_rendered',
-        (len(png_out) == len(svg_out) if svg_out else None),
-        '真实渲染 PNG %d/%d；可用渲染器 %s'
-        % (len(png_out), len(svg_out),
-           ', '.join(r['name'] for r in renderers) or '无'))
+        (None if opts.get('no_png')
+         else (len(png_out) == len(svg_out) if svg_out else None)),
+        ('N/A：调用方显式 --no-png 跳过预览渲染（非渲染失败）'
+         if opts.get('no_png')
+         else '真实渲染 PNG %d/%d；可用渲染器 %s'
+         % (len(png_out), len(svg_out),
+            ', '.join(r['name'] for r in renderers) or '无')))
     add('no_placeholder_preview', True,
         '无渲染器时不画占位图冒充预览，如实报告')
     add('aesthetic_journal_style_verified', None,
@@ -2031,9 +2231,18 @@ def main(argv):
     na = sum(1 for c in checks if c['pass'] is None)
     all_pass = (failed == 0 and passed > 0)
 
+    # case_id 优先取官方 input_manifest（本题公开集无 case.json，
+    # manifest 才是官方案例号的真实来源）；两者都没有才留 None，不编号。
+    official_case_id = man.get('case_id') or case.get('case_id')
     res = {'status': 'ok' if all_pass else 'partial',
-           'case_id': case.get('case_id'),
+           'case_id': official_case_id,
+           'case_id_source': ('input_manifest.json' if man.get('case_id')
+                              else ('case.json' if case.get('case_id')
+                                    else 'unavailable')),
            'topic_id': case.get('topic_id') or 'G01',
+           'input_manifest': man_rec,
+           'retention_exception': retention,
+           'retention_protected_terms': protected_terms,
            'output_dir': out_dir,
            'style_path': style_path, 'assets_map_input': amap_path,
            'terms_input': opts.get('terms') or disc['terms'],

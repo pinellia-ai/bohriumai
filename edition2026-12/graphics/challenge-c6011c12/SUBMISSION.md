@@ -105,7 +105,7 @@ python3 /skills/weekly-skill/audit_series.py /app/output
 公开集只提供了 `input_manifest.json`（4 个 case，无真实 SVG、无 case.json），
 因此验证材料为**自备样例**，按官方 manifest 的文件形态手写构造。
 
-### 五步自测（`python3 selftest/run_all.py`，实测 ALL PASS）
+### 六步自测（`python3 selftest/run_all.py`，实测 ALL PASS）
 
 | 步骤 | 结果 |
 |---|---|
@@ -114,6 +114,52 @@ python3 /skills/weekly-skill/audit_series.py /app/output
 | 3 不变量 | **5 项 ALL PASS** |
 | 4 审计器实测 | **34/34 PASS** |
 | 5 零参数发现 | **15/15 PASS** |
+| 6 官方 manifest 层 | **53/53 PASS** |
+
+### 第 6 步：按官方真实公开集形态实测（本轮新增）
+
+用 `playground task download` 拿到官方公开集后确认：本题**只发
+`input_manifest.json`，没有 case.json**，四个案例的真实文件清单是
+
+| 案例 | 声明文件 |
+|---|---|
+| 01-01 | series_a/b.svg + style.json |
+| 01-02 | series_a/b/c.svg + style.json |
+| 01-03 | + assets_map.json + sample_tube/incubator/plate_reader.svg |
+| 01-04 | + terms.csv |
+
+四案的 `exception` 字段**均为**
+`"11-xx data.csv contains retained user-supplied T065 estimates"`。
+按这个真实形态造材料，实测 53 项：
+
+- **A 正例（28 项）**：四案各自的 manifest 被读到、`case_id` 以官方为准
+  （`case_id_source=input_manifest.json`）、声明文件全部纳入处理、
+  保留标识 T065 被正确提取。
+- **B 坏例（5 项）**：声明文件磁盘缺失 → `manifest_file_missing`；
+  声明的 SVG 未纳入处理 → `manifest_file_unprocessed`，
+  且 `all_declared_processed` 确实翻 False（**判据非恒真**）。
+- **C 保留例外核心反例对照（9 项）**：同一份 `terms.csv` 要求 `T065→TP-065`，
+  **有 manifest 时跳过替换**（产物里 T065 原样在、TP-065 不出现），
+  **无 manifest 时真的替换成 TP-065** —— 两侧裁定相反，证明保留层真在工作。
+- **D 边界与诚实性（11 项）**：坏 manifest JSON 不崩且记不可用；
+  `exception` 非空但提不出标识 → `needs_review=true` 且核验项记 **N/A 不写 pass**；
+  **blocked 路径也带官方案例号与保留例外**，且不谎称已处理；跨种子字节一致。
+
+**本轮实际修掉的 3 个真缺陷**（都是先跑失败再修）：
+
+1. **完全没读官方 `input_manifest.json`**。它是本题唯一真实输入声明，
+   `case_id` / 文件清单 / **案例指定保留例外**三样信息都在里面。
+   题面第 3 维度明文要求"案例指定需要保留的部分"完整维持，
+   不读它就无从知道 T065 属于保留例外。已新增读取 + 对账 + 保留优先三层。
+2. **保留标识提取把描述语当标识**：`user-supplied` 因带连字符躲过停用词表，
+   被当成须保留的样本标识。改为**必须含数字或内部大写字母**
+   （T065 / TP-065 / IL-6 这类真标识），纯小写词一律不作标识。
+3. **保留核验判据写反**：原写成 `not protected_terms` ——
+   冲突被正确跳过反而判 FAIL。改为核验**保留标识在产物 SVG 里真的还存在**。
+
+另修一处既有缺陷：显式 `--no-png` 时预览项原判 FAIL，
+把"调用方主动跳过渲染"误报成"渲染链路坏了"，现记 **N/A** 并说明原因；
+默认路径仍按真实产出严格判，**没有放宽任何判据**。
 
 **回归 14 场景**：two_figures / three_figures / assets_reuse / terms_authorized /
 palette_list / inline_style / custom_contract / map_shorthand 全部 rc=0 零误报；

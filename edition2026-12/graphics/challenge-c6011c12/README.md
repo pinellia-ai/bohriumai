@@ -40,7 +40,7 @@ python3 audit_series.py /app/output
 | `SKILL.md` | 入口。工作流、判据、异常表、效率约束 |
 | `unify_series.py` | 主脚本：发现输入 → 解析规则 → 改写 → 素材替换 → 四道核验 → 渲染 → 落盘 |
 | `audit_series.py` | 产物级独立审计器，19 类检出码 E0–E18，重锚被审目录真实文件 |
-| `selftest/` | 五步自测：造材料 / 全场景回归 / 不变量 / 审计器篡改实测 / 零参数发现 |
+| `selftest/` | 六步自测：造材料 / 全场景回归 / 不变量 / 审计器篡改实测 / 零参数发现 / **官方 manifest 层** |
 | `requirements.txt` | 依赖说明（核心零第三方依赖，Pillow 用于兜底渲染） |
 | `SUBMISSION.md` | 好任务 / 好作品 / 好效果 |
 
@@ -104,7 +104,7 @@ Pillow，解析 SVG 真实坐标/颜色/文字绘制，不是占位图。本题�
 python3 selftest/run_all.py
 ```
 
-五步全自包含（自造材料，不依赖包外目录）：
+六步全自包含（自造材料，不依赖包外目录）：
 
 | 步骤 | 覆盖 |
 |---|---|
@@ -113,6 +113,24 @@ python3 selftest/run_all.py
 | 3 不变量 | 科学内容保留 17 图 / 统一性正反探针 / 跨种子 8 场景字节一致 / 素材真实性 6 组 / 复用幂等 |
 | 4 审计器 | 34/34：8 正例零误报 + 23 项篡改检出 + 3 项边界 |
 | 5 零参数发现 | 15/15：含无 case.json、嵌套输入、opaque 文件名、自我污染防护、**屏蔽渲染器后仍产真预览** |
+| 6 官方 manifest 层 | **53/53**：按官方真实四案形态（01-01…01-04）造材料，含文件对账与保留例外反例对照 |
+
+单独跑第 6 步：`python3 selftest/manifest_test.py`
+
+## 官方输入声明（本题只有 input_manifest.json）
+
+实测 `playground task download` 确认：公开集**没有 case.json**，
+只有四个案例的 `input_manifest.json`。脚本自动读取并用它做三件事：
+
+| 字段 | 用途 |
+|---|---|
+| `case_id` | result.json 的案例号**以官方为准**（`case_id_source` 标明来源）|
+| `files` | 官方声明文件清单**逐项对账**，漏处理显式报 `manifest_file_unprocessed` |
+| `exception` | 提取**案例指定保留例外**（四案均为 T065），**优先于 terms.csv 授权** |
+
+保留例外的核验判据是「标识在产物 SVG 里真的还在」，
+不是「有没有发生冲突」。无 manifest 记 N/A，提不出标识记 `needs_review`，
+**不假装读懂自然语言**。
 
 ## 已知限制
 

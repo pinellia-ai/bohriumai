@@ -19,11 +19,33 @@ transform 与版面，而不是"画一个类似的图标"。
 
 ---
 
-## Step 0（最高优先）读 output_contract
+## Step 0（最高优先）读官方输入声明与 output_contract
 
 ```bash
-cat /input/case.json
+cat /input/case.json 2>/dev/null || cat /input/input_manifest.json
 ```
+
+**本题公开集只发 `input_manifest.json`，没有 case.json**（实测下载确认，
+四个案例 01-01…01-04）。manifest 里有三样别处拿不到的信息，脚本已自动读取：
+
+| 字段 | 用途 | 不读的后果 |
+|---|---|---|
+| `case_id` | result.json 的 case_id **以官方为准** | 案例号缺失或自己编号 |
+| `files` | 官方声明的完整文件清单，**逐项对账是否漏处理** | 自动发现漏了一张图也看不出来 |
+| `exception` | **案例指定的保留例外** | 题面第 3 维度明文要求保留的部分被改掉 |
+
+实测四案的 exception 均为
+`"11-xx data.csv contains retained user-supplied T065 estimates"`
+→ **T065 是须原样保留的用户自备标识**。
+
+**保留例外优先于 terms.csv 授权**：即使 terms.csv 要求 `T065 → TP-065`，
+也**不得替换**，脚本会跳过该条并记 `term_conflicts_retention`。
+核验判据是「保留标识在产物 SVG 里真的还在」，不是「有没有发生冲突」。
+
+对账不符时显式报码，不静默少处理：
+`manifest_file_missing`（声明的文件磁盘上没有）/
+`manifest_file_unprocessed`（声明的 SVG 未纳入处理，error）。
+没有 manifest 时记 **N/A**，不假装有。
 
 `output_contract` 定义 result.json 必须包含的字段与落点，**逐字段原样落实**。
 脚本已内置该逻辑（`apply_contract`），支持 `path` / `path_list` 两种类型，
@@ -110,9 +132,9 @@ python3 unify_series.py <style.json> <out_dir> \
 
 | 维度 | 硬证据 |
 |---|---|
-| 素材用对 | 逐项 applied_figures / replaced_total / expected_count 对账 |
+| 素材用对 | 逐项 applied_figures / replaced_total / expected_count 对账 + **官方 manifest 文件清单对账** |
 | 风格统一 | 跨图实测 font_families / stroke_widths / font_sizes 集合相同且等于目标；彩色全在调色板内 |
-| 内容保留 | 结构指纹前后比对：counts + texts + geometry + orientation + texts_sha256 |
+| 内容保留 | 结构指纹前后比对：counts + texts + geometry + orientation + texts_sha256 + **保留例外标识在产物中真存在** |
 | 交付合规 | 可编辑 SVG + 真实 PNG + 可复用配置 + result.json 契约字段齐全 |
 
 **结构指纹故意不含样式属性**——它们正是本轮要统一的。
@@ -181,6 +203,11 @@ python3 /skills/weekly-skill/audit_series.py /app/output
 | 数量不符 | asset_count_mismatch | partial |
 | 颜色落在调色板外 | colors_off_palette | partial |
 | 预览保真度受限 | preview_fidelity_limited | warning，如实登记 |
+| 官方声明文件缺失 | manifest_file_missing | warning，如实登记 |
+| 官方声明 SVG 未处理 | manifest_file_unprocessed | **error**，不静默少处理 |
+| terms 与保留例外冲突 | term_conflicts_retention | warning，**按保留优先跳过替换** |
+| 保留标识在产物中丢失 | retention_token_lost | **error** |
+| 显式 --no-png | 预览项记 **N/A** | 主动跳过≠渲染失败，不判 FAIL |
 
 ## 效率约束（预算 64 请求 / 900 秒）
 
@@ -192,6 +219,9 @@ python3 /skills/weekly-skill/audit_series.py /app/output
 ## 交付前自查
 
 - [ ] result.json 在 `/app/output/`，含 case_id 与 output_contract 全部字段
+- [ ] `case_id` 取自官方 input_manifest（`case_id_source=input_manifest.json`）
+- [ ] `input_manifest.all_declared_processed` 为 true（官方声明文件全处理到）
+- [ ] `retention_exception.tokens` 里的标识在产物 SVG 中原样存在
 - [ ] figures/ 每张图都有可编辑 SVG，previews/ 每张图都有真实 PNG
 - [ ] style.json 与 assets_map.json 存在且可复用（含 reuse_instruction）
 - [ ] 拿产出的 style.json 再跑一轮，改动数为 0
