@@ -74,6 +74,18 @@ C03 的 CR1 要求核对总孔容中英对应，正确处理结果是
 | T05 / T06 | BET 比表面积 vs 比表面积（上位/下位） | **拒绝合并** |
 | T07 (E07) | 证据讲 BJH 低估，与吸附滞后无关（错配） | 重判为 term_usage → 补真证据 |
 
+## v2 官方接口对齐（2026-12-07）
+
+三案 `input.json` 已对齐官方实物字段（`playground data pull` 取得的
+参考样例逐字段核对）：补 `instructions` / `output_requirements` /
+`submission_binding` / `run_profile.kind=reference_fixture` /
+`case_material_nature`（官方原文）。材料路径保持包内相对布局
+（`../../materials/...`），并随包附带官方 `common/` 契约原文三文件，
+供 `../../common/` 引用真实解析。
+
+`frozen_note` 字段如实声明：本任务是选手按申报领域提前冻结的公开任务，
+字段结构对齐官方参考样例，材料为真实公开文献有限摘录 + 选手自编业务情景旧表。
+
 ## 冻结时间
 
-2026-12-06。材料版本 `1.0.0`。
+2026-12-06（v2 字段对齐 2026-12-07）。材料版本 `1.0.0`。

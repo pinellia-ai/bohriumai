@@ -1,0 +1,37 @@
+{
+ "case_id": "C03",
+ "case_material_nature": "主办方自编业务情景，配真实文献的有限摘录",
+ "change_requests": "../../materials/change-requests.json",
+ "domain": "材料科学",
+ "evidence_file": "../../materials/existing-evidence.json",
+ "existing_library": "../../materials/existing-library.json",
+ "frozen_note": "本文件是选手按申报领域提前冻结的公开任务（2026-12-06），字段结构对齐官方参考样例；材料为真实公开文献有限摘录 + 选手自编业务情景旧表，详见 resources/frozen_materials/README.md",
+ "instructions": "../../common/task-instruction.txt",
+ "material_version": "1.0.0",
+ "mode": "maintain",
+ "network_policy": "offline_materials_only",
+ "output_directory": "outputs/C03",
+ "output_requirements": "../../common/output-requirements.md",
+ "quantity_policy": "目标为范围控制，不得为凑数编造；允许不足并说明原因。",
+ "run_profile": {
+  "human_revision": "自动原始输出另存；人工修订记录单独提交",
+  "kind": "reference_fixture",
+  "max_agent_steps": 40,
+  "max_wall_minutes": 20,
+  "model": "记录实际运行模型与版本，不预设",
+  "network": false
+ },
+ "schema_version": "writing25-input@1.0",
+ "scope": [
+  "孔尺度与孔径分布",
+  "孔容与表面积",
+  "吸附表征曲线"
+ ],
+ "skill_type": "domain_or_general",
+ "source_index": "../../materials/sources.json",
+ "subfield": "多孔材料的气体吸附与孔结构表征",
+ "submission_binding": "这是材料领域的公开参考样例。正式参赛按申报领域提前冻结同结构公开任务；不得临时换成未申报领域。",
+ "target_term_count": 7,
+ "title": "证据与维护能力｜来源核查与更新验证",
+ "visibility": "public"
+}

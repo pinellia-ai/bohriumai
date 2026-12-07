@@ -1,0 +1,94 @@
+{
+ "library_version": "0.9.0",
+ "provenance": {
+  "actor": "contestant_fixture",
+  "nature": "选手自编业务情景旧表，用于演示核验流程；不是真实已发表术语库，也不冒充官方案例材料",
+  "compiled": "2026-12-06"
+ },
+ "terms": [
+  {
+   "term_id": "T01",
+   "zh": "微孔",
+   "en": "micropore",
+   "subfield": "孔尺度与孔径分布",
+   "definition": "孔宽不超过约 2 nm 的孔。",
+   "usage_boundary": "IUPAC 物理吸附孔宽分类；与介孔、大孔互斥。",
+   "aliases": [],
+   "evidence_ids": ["E01"],
+   "status": "collected",
+   "status_reason": "有定义级证据"
+  },
+  {
+   "term_id": "T02",
+   "zh": "微孔",
+   "en": "micropores",
+   "subfield": "孔尺度与孔径分布",
+   "definition": "小孔。",
+   "usage_boundary": "",
+   "aliases": [],
+   "evidence_ids": ["E02"],
+   "status": "collected",
+   "status_reason": "旧表收录"
+  },
+  {
+   "term_id": "T03",
+   "zh": "介孔",
+   "en": "mesopore",
+   "subfield": "孔尺度与孔径分布",
+   "definition": "孔径在 2–50 nm 之间的孔。",
+   "usage_boundary": "",
+   "aliases": [],
+   "evidence_ids": ["E03"],
+   "status": "collected",
+   "status_reason": "旧笔记，未核对原文"
+  },
+  {
+   "term_id": "T04",
+   "zh": "总孔容",
+   "en": "pore capacity",
+   "subfield": "孔容与表面积",
+   "definition": "单位质量样品所能容纳的孔体积。",
+   "usage_boundary": "",
+   "aliases": [],
+   "evidence_ids": ["E04"],
+   "status": "collected",
+   "status_reason": "旧笔记，中英对应待核对"
+  },
+  {
+   "term_id": "T05",
+   "zh": "BET 比表面积",
+   "en": "Brunauer–Emmett–Teller surface area",
+   "subfield": "孔容与表面积",
+   "definition": "按 BET 模型由气体吸附等温线求得的比表面积。",
+   "usage_boundary": "BET 图线性范围通常限于 p/p° 约 0.05–0.30。",
+   "aliases": ["BET"],
+   "evidence_ids": ["E05"],
+   "status": "collected",
+   "status_reason": "有定义级证据"
+  },
+  {
+   "term_id": "T06",
+   "zh": "比表面积",
+   "en": "specific surface area",
+   "subfield": "孔容与表面积",
+   "definition": "表面积除以相关相的质量。",
+   "usage_boundary": "界面面积与该相质量成正比时适用。",
+   "aliases": [],
+   "evidence_ids": ["E06"],
+   "status": "collected",
+   "status_reason": "有定义级证据"
+  },
+  {
+   "term_id": "T07",
+   "zh": "吸附滞后",
+   "en": "adsorption hysteresis",
+   "subfield": "吸附表征曲线",
+   "definition": "吸附与脱附曲线不重合。",
+   "usage_boundary": "",
+   "aliases": ["回滞环"],
+   "evidence_ids": ["E07"],
+   "status": "collected",
+   "status_reason": "旧表收录"
+  }
+ ]
+}

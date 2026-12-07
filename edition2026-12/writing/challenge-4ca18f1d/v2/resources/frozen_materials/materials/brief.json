@@ -1,0 +1,14 @@
+{
+ "domain": "材料科学",
+ "subfield": "多孔材料的气体吸附与孔结构表征",
+ "concept_topics": [
+  {"topic_id": "TP1", "topic": "微孔", "scope": "孔尺度与孔径分布"},
+  {"topic_id": "TP2", "topic": "介孔", "scope": "孔尺度与孔径分布"},
+  {"topic_id": "TP3", "topic": "大孔", "scope": "孔尺度与孔径分布"},
+  {"topic_id": "TP4", "topic": "BET 比表面积", "scope": "孔容与表面积"},
+  {"topic_id": "TP5", "topic": "比表面积", "scope": "孔容与表面积"},
+  {"topic_id": "TP6", "topic": "吸附滞后", "scope": "吸附表征曲线"}
+ ],
+ "target_term_count": 6,
+ "note": "不提供现成中英答案表；不得为凑数编造。总孔容与孔径分布在所选来源中没有独立定义句，故未列入 6 个主题，避免逼出编造。"
+}

@@ -44,13 +44,17 @@ requirements.txt             依赖（标准库）
 GITHUB_URL.txt               公开作品链接
 scripts/
   term_core.py               核心判据：支撑档位 / 逐字回查 / 作品去重 / 词形归一
-  prepare_terms.py           零参数入口：发现案例 → 解析材料 → 建任务包
+  prepare_terms.py           零参数入口：发现案例 → 真读官方契约 → 解析材料
+                             （缺失按角色回落并留痕）→ 建任务包
   build_terms.py             三模式处理器
-  emit_terms.py              七产物写出层（blocked 也落全套）
-  verify_terms.py            独立核验器 V01–V17
+  emit_terms.py              七产物写出层（blocked 也落全套）+ 证据层统一接入
+  verify_terms.py            独立核验器 V00–V17（空输入不虚假成功）
+  provenance.py              证据层：流程留痕 / 核验边界 / 输入哈希 / 复现记录
   evidence_index.py          证据索引工具（复用层）
   docx_read.py               文档读取工具（复用层）
 resources/frozen_materials/  提前公开冻结的真实文献有限摘录 + 三案输入
+                             + 官方 common/ 契约原文（供 ../../common/ 引用解析）
+selftest/                    三套件自测（随包分发，零参数复跑）
 ```
 
 ## 冻结材料
@@ -67,8 +71,9 @@ resources/frozen_materials/  提前公开冻结的真实文献有限摘录 + 三
 
 | 项 | 结果 |
 |---|---|
-| 回归测试 | **56/56 PASS** |
+| 回归测试 | **59/59 PASS** |
 | 不变量反例对照 | **12/12 PASS** |
+| 官方接口契约 + 证据层 | **83/83 PASS** |
 | 正例零误报 | C01 / C02 / C03 三案核验器退出码全 0 |
 | 坏例检出 | **15/15**，全部从正例产物篡改真实字节 |
 | 边界退出码 | 无参数 / 坏案例 / 空产物 / 损坏 JSON → 全部 2，无虚假成功 |
@@ -78,6 +83,26 @@ resources/frozen_materials/  提前公开冻结的真实文献有限摘录 + 三
 三案产出：C01 audit 收录 4 / 待补证 3；C02 build 收录 6 / 待补证 0；
 C03 maintain 收录 5 / 待补证 1，六项变更请求全部执行。
 来源 **7 个入口去重为 6 个作品**。
+
+## v2 官方接口适配（实测驱动）
+
+用 `playground data pull` 取得官方实物（cases/C0X/input.json + common/ 三文件）
+做探针，发现并修复三处真问题：
+
+1. **契约真读**：v1 的 SKILL.md 承诺「读 output_requirements 指向的官方文件」，
+   但 7 个脚本 3123 行零实现。v2 的 `find_contract()` 真实读取
+   instructions/output_requirements 指向的文件（含 scoring-overview.md），
+   登记路径/字节/SHA-256，再从原文字面提取 14 条硬约束；
+   读不到如实记 missing，不伪造。
+2. **材料回落**：官方案例输入存在但 materials/ 未随包分发时，v1 直接 blocked
+   零实质产物（实测官方 C01 探针 collected=0）。v2 按角色回落包内冻结材料，
+   `origin=case_with_frozen_fallback` 如实标注，三案 collected=4/6/5。
+3. **落盘确定性**：产物一律落输出根 `--out` 下 CXX/（不写回输入目录树），
+   result.json 给绝对路径；blocked 也落全套 + 证据层。
+
+冻结案例 input.json 已对齐官方字段（instructions/output_requirements/
+submission_binding/run_profile.kind=reference_fixture），
+并随包附带官方 common/ 契约原文。
 
 ## 几条值得说的设计
 

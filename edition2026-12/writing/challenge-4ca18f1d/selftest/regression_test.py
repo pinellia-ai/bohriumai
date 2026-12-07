@@ -10,7 +10,7 @@ E 跨种子字节一致（**同一工作目录**重跑，只变 PYTHONHASHSEED�
 F 三模式冻结映射（audit/build/maintain 各自该做的事都做到了）
 G 文档承诺 vs 代码实现（code 双向零缺口）
 
-本文件只供开发自测，不随提交包分发。
+本文件随提交包分发，供评审零参数复跑。
 """
 import hashlib
 import json
@@ -126,7 +126,9 @@ def group_d(work, out):
         fh.write('{bad json')
     rc, _ = verify(os.path.join(FROZEN, 'C01', 'input.json'), corrupt)
     check('D_corrupt_json_rc2', rc == 2, rc)
-    # 材料缺失（评测机真实形态）：blocked 但七产物齐全
+    # 材料缺失（评测机真实形态）：v2 行为是**回落包内冻结材料**，
+    # 不再 blocked 零产物；origin 必须如实标 case_with_frozen_fallback，
+    # 产物一律确定性落输出根（不写回输入目录树）。
     real = os.path.join(work, 'realcase')
     os.makedirs(os.path.join(real, 'cases', 'C01'), exist_ok=True)
     case = json.load(open(os.path.join(FROZEN, 'C01', 'input.json'),
@@ -137,11 +139,28 @@ def group_d(work, out):
     case['output_directory'] = 'outputs/C01'
     cp = os.path.join(real, 'cases', 'C01', 'input.json')
     json.dump(case, open(cp, 'w', encoding='utf-8'), ensure_ascii=False)
-    r = emit(os.path.join(work, 'realout'), ['--case', cp])
-    check('D_missing_materials_rc2', r.returncode == 2, r.returncode)
-    d = os.path.join(real, 'cases', 'C01', 'outputs', 'C01')
+    realout = os.path.join(work, 'realout')
+    r = emit(realout, ['--case', cp])
+    check('D_missing_materials_fallback_rc0', r.returncode == 0, r.returncode)
+    d = os.path.join(realout, 'C01')
     miss = [f for f in SEVEN if not os.path.isfile(os.path.join(d, f))]
-    check('D_blocked_still_emits_seven', not miss, miss)
+    check('D_fallback_emits_seven_at_outroot', not miss, miss)
+    lg = json.load(open(os.path.join(d, 'run-log.json'), encoding='utf-8'))
+    check('D_fallback_origin_honest',
+          lg['material_provenance']['origin'] == 'case_with_frozen_fallback',
+          lg['material_provenance']['origin'])
+    check('D_input_tree_not_polluted',
+          not os.path.isdir(os.path.join(real, 'cases', 'C01', 'outputs')))
+    # 真 blocked 路径：来源索引缺失且冻结材料也不可用 → rc2 + 诚实空表
+    import prepare_terms as ptmod
+    orig = ptmod.frozen_materials_map
+    ptmod.frozen_materials_map = lambda: {}
+    try:
+        pkg, _ = ptmod.build_package(cp, case, os.path.join(work, 'blkout'))
+        check('D_no_fallback_blocked', pkg['status'] == 'blocked',
+              pkg['status'])
+    finally:
+        ptmod.frozen_materials_map = orig
 
 
 # ---------------------------------------------------------------- E

@@ -48,29 +48,50 @@ python3 scripts/verify_terms.py --case <input.json> --out <产物目录>
 ## Step 0 · 先读契约，再动手
 
 1. 读案例 `input.json`，确认 `mode` ∈ {audit, build, maintain}。
-2. 读 `output_requirements` 指向的官方文件，**以它为准**，不以本文件为准。
+2. **真读** `instructions` / `output_requirements` 指向的官方文件
+   （相对 input.json 解析，如 `../../common/task-instruction.txt`），
+   **以它为准**，不以本文件为准。`prepare_terms.py` 的 `find_contract()`
+   实际读取并把路径/字节数/SHA-256 登记进 `official_contract`，
+   再从原文字面提取 14 条硬约束（`contract_constraints`）；
+   字段缺失时按目录约定向上找 `common/`，找不到如实记 missing，
+   **不猜内容、不伪造约束**。`scoring-overview.md` 一并按约定读取。
 3. 确认 `target_term_count` 与 `quantity_policy`。题面明文：
    **「目标为范围控制，不得为凑数编造；允许不足并说明原因。」**
 4. 确认 `network_policy`。参考套件是 `offline_materials_only`，
    **不得声称已完成联网检索**。
+5. 读 `submission_binding`（申报领域冻结约束）与 `run_profile`
+   （预算/模型记录要求），原样带入任务包与 run-log。
 
 ### 材料到位性判定（本题最容易翻车的地方）
 
-官方公开包的 `resources` 只声明 6 个 data 文件，
+官方公开包的 `resources` 只声明 6 个 data 文件 + 1 个 task-public-data 数据集，
 **`materials/` 实物不随包分发**（题面第三节明说「全文未随包分发」）。
 因此必须按下面的顺序取材料，**并如实标注来源**：
 
 1. 案例 `input.json` 声明的 `source_index` / `existing_library` /
    `evidence_file` / `change_requests` / `brief`（相对 input.json 解析）。
-2. 上述缺失且找不到任何案例输入时，回落到**本包自带的冻结材料**
-   `resources/frozen_materials/`（真实公开文献的有限摘录，已提前公开于 GitHub）。
-3. 两者都不可用 → `status=blocked`，但**仍然落齐七产物**（诚实空表 + 阻塞说明）。
+2. **声明材料缺失时按角色回落**到本包自带的冻结材料
+   `resources/frozen_materials/materials/`（真实公开文献的有限摘录，
+   已提前公开于 GitHub）。回落逐项登记 `fallback_roles`，
+   `origin=case_with_frozen_fallback` —— **官方案例输入 + 自带材料**，
+   绝不冒充官方案例材料。
+3. 找不到任何案例输入时，回落到包内冻结任务（三案同结构），
+   `origin=bundled_frozen_materials`。
+4. 两者都不可用 → `status=blocked`，但**仍然落齐七产物**（诚实空表 + 阻塞说明），
+   核验器对空表标 `V00_empty_input_blocked`（退出码 3，不虚假报 0）。
 
-`run-log.json` 的 `material_provenance.origin` 会区分
-`case_provided` 与 `bundled_frozen_materials`，
-**绝不把自带材料冒充成官方案例材料**。
+`run-log.json` 的 `material_provenance.origin` 三档区分
+`case_provided` / `case_with_frozen_fallback` / `bundled_frozen_materials`。
 
 冻结材料的内容与核验方式见 `resources/frozen_materials/README.md`。
+
+### 产物落盘确定性（评测机定位的关键）
+
+- 产物**一律落到本次输出根** `--out`（默认 `/app/output`）下的 `CXX/`，
+  **不写回输入目录树**（官方 `output_directory` 字段原样记录在
+  `output_directory_declared`，但实际落盘位置与输入位置解耦）。
+- `result.json` 落在输出根，`cases[].output_dir` 与 `files[]` 给**绝对路径**。
+- blocked 也落最小可用产物（七件套 + raw/ + provenance），中断也有可核验留痕。
 
 ## Step 0.5 · 工具探测
 
@@ -179,8 +200,19 @@ scope 说「仅/摘要/有限摘录」> 其余记 `null`（未知，不臆断）
 
 ## Step 3 · 落盘
 
-`emit_terms.py` 写七产物 + `raw/auto-result.json` + `raw/input-package.json`。
+`emit_terms.py` 写七产物 + `raw/auto-result.json` + `raw/input-package.json`
++ `term_package.json` / `term_brief.md`（准备层留痕）。
 包内冻结材料的产物**不写回包内**，一律落到本次运行的输出根，避免污染 Skill 包。
+
+**证据层统一接入**（`attach_provenance`，任何退出路径都留痕，含 blocked）：
+落盘后先跑一次独立核验 → `verify_report.json`（真实核验明细），
+再建 `provenance.json` + `PROVENANCE.md`：
+- 任务流程：Step 0–4 逐项实际执行状态（blocked 案例的取证/执行步如实记 blocked，
+  不谎报 executed）
+- 核验边界：从核验器真实结果读逐条结论（空表标 `empty_input`，不冒充核验通过）
+- 输入清单：每个真实读到的文件（含官方契约）的路径/字节/SHA-256；
+  声明但缺失的材料登记 exists=false
+- 复现记录：全部脚本版本哈希 + 一条可重跑命令
 
 ## Step 4 · 独立核验
 
@@ -203,6 +235,7 @@ scope 说「仅/摘要/有限摘录」> 其余记 `null`（未知，不臆断）
 
 | code | 触发条件 | 级别 |
 |---|---|---|
+| `V00_empty_input_blocked` | 案例阻塞、产物为诚实空表，无实质核验对象（退出码 3，不得虚假报 0） | warning |
 | `V01_outputs_incomplete` | 七产物缺失或不可解析 | critical |
 | `V02_quote_not_verbatim` | 引文在原始材料中逐字查不到 | critical |
 | `V03_paraphrase_in_quote` | 引文含编者转述框架 | critical |
@@ -215,6 +248,7 @@ scope 说「仅/摘要/有限摘录」> 其余记 `null`（未知，不臆断）
 | `V07_orphan_evidence` | 证据指向不存在的术语 | critical |
 | `V08_source_double_counted` | 同一作品被重复计数 | critical |
 | `V08_work_count_mismatch` | 自报作品数与重算不符 | critical |
+| `V08_baseline_not_comparable` | 产物为阻塞空表而本次重建材料含回落来源，数量基准不可比，跳过核对（如实记录） | warning |
 | `V09_term_id_silently_dropped` | 旧 term_id 无留痕消失 | critical |
 | `V10_merge_without_trace` | 合并未记录去向 | critical |
 | `V11_revision_without_before_after` | 修订缺 before/after 键 | critical |

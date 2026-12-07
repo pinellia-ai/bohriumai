@@ -169,6 +169,9 @@ def verify(pkg, out_dir):
                                 e.get('term_id'), evidence_id=e.get('evidence_id')))
 
     # ---- V08 来源去重：**重新算**，不采信产物自报的 work_count
+    # 基准必须与产物**同一次材料解析**：产物是阻塞空表（0 来源）而本次
+    # 重建 pkg 因冻结回落变 ready（6 作品）时，拿 6 比 0 是假 critical。
+    # 判据看**产物本身**是否为空表，不看本次重建的 pkg 状态。
     dd = tc.dedupe_sources((pkg.get('sources') or {}).get('sources', []) or [])
     seen_works = {}
     for s in srcs_out:
@@ -179,9 +182,15 @@ def verify(pkg, out_dir):
                                  'source_ids': [seen_works[k], s.get('source_id')]}))
         seen_works[k] = s.get('source_id')
     reported = (got.get('sources.json') or {}).get('work_count')
-    if reported is not None and reported != dd['count']:
+    empty_artifact = (not all_terms and not ev and not srcs_out)
+    if reported is not None and not empty_artifact and reported != dd['count']:
         issues.append(issue('V08_work_count_mismatch', 'critical',
                             {'reported': reported, 'recomputed': dd['count']}))
+    elif reported is not None and empty_artifact and dd['count']:
+        issues.append(issue('V08_baseline_not_comparable', 'warning',
+                            '产物为阻塞空表，本次重建材料含回落来源，'
+                            '数量基准不可比，跳过核对（如实记录）',
+                            reported=reported, recomputed=dd['count']))
 
     # ---- V09 term_id 保留（audit/maintain）
     mode = pkg.get('mode')
@@ -254,10 +263,20 @@ def verify(pkg, out_dir):
 
     crit = [i for i in issues if i['severity'] == 'critical']
     warn = [i for i in issues if i['severity'] == 'warning']
+    # **空输入不得虚假成功**：产物为诚实空表（无任何术语/证据/来源）时，
+    # 核验「空表结构合规」可以 pass，但必须显式标 empty_input，
+    # 且退出码不得为 0（没有实质核验对象 ≠ 核验通过）。
+    # 判据看产物本身，不看本次重建 pkg 的状态（回落可能让它变 ready）。
+    empty_input = (not all_terms and not ev and not srcs_out)
+    if empty_input:
+        issues.append(issue('V00_empty_input_blocked', 'warning',
+                            '案例阻塞，产物为诚实空表；无实质核验对象'))
+        warn = [i for i in issues if i['severity'] == 'warning']
     return {'pass': not crit, 'issues': issues,
             'checked': len(all_terms), 'evidence_checked': len(ev),
             'critical': len(crit), 'warning': len(warn),
-            'status_hint': ('all_pass' if not issues else
+            'status_hint': ('empty_input' if empty_input else
+                            'all_pass' if not issues else
                             'critical_found' if crit else 'warning_only')}
 
 
@@ -285,6 +304,9 @@ def main(argv=None):
         return 2
     if r['critical']:
         return 1
+    if r['status_hint'] == 'empty_input':
+        # 诚实空表结构合规，但无实质核验对象 → 不得报 0（虚假成功）
+        return 3
     if r['warning']:
         return 3
     return 0

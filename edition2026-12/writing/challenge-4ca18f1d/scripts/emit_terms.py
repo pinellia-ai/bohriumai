@@ -238,6 +238,35 @@ def summary_md(pkg, res, collected, pending, sources_out, log):
     return '\n'.join(L) + '\n'
 
 
+def attach_provenance(pkg, out_dir, verify_result=None):
+    """证据层统一接入点：**任何退出路径都留痕**（含 blocked）。
+
+    在七产物落盘后调用；先跑一次独立核验（真实结果，不采信自报），
+    把核验明细落 verify_report.json，再建 provenance.json / PROVENANCE.md。
+    证据层出错只登记 issue，不拖垮主产物。
+    """
+    try:
+        import provenance as pv
+        import verify_terms as vt
+        if verify_result is None:
+            verify_result = vt.verify(pkg, out_dir)
+            write_json(os.path.join(out_dir, 'verify_report.json'),
+                       verify_result)
+        payload = pv.build(pkg, out_dir, verify_result)
+        pv.write(out_dir, payload)
+        write_text(os.path.join(out_dir, 'PROVENANCE.md'),
+                   pv.markdown(payload))
+        return {'path': os.path.abspath(os.path.join(out_dir,
+                                                     'provenance.json')),
+                'steps_executed': payload['task_workflow']['n_executed'],
+                'steps_total': payload['task_workflow']['n_steps'],
+                'verify_pass': (verify_result or {}).get('pass'),
+                'all_inputs_hashed':
+                    payload['reproduction']['inputs']['all_inputs_hashed']}
+    except Exception as exc:
+        return {'error': '%s: %s' % (type(exc).__name__, exc)}
+
+
 def emit(pkg, res, out_dir, tools, started, model=None):
     """落七产物 + raw/。**blocked 也落全套**。"""
     ended = time.time()
@@ -270,10 +299,19 @@ def emit(pkg, res, out_dir, tools, started, model=None):
                 'merge_candidates': res.get('merge_candidates', []),
                 'requests_handled': res.get('requests_handled', [])})
     write_json(os.path.join(raw, 'input-package.json'), pkg)
+    # 准备层产物也落到输出目录（证据层 Step0.5 的判据依据）
+    try:
+        import prepare_terms as _pt
+        write_json(os.path.join(out_dir, 'term_package.json'), pkg)
+        write_text(os.path.join(out_dir, 'term_brief.md'), _pt.brief_md(pkg))
+    except Exception:
+        pass
+    prov = attach_provenance(pkg, out_dir)
     return {'collected': len(collected), 'pending': len(pending),
             'works': sources_out['work_count'],
             'evidence': len(ev_out['evidence']),
             'changes': len(res.get('changes', [])),
+            'provenance': prov,
             'out_dir': os.path.abspath(out_dir)}
 
 
@@ -344,6 +382,7 @@ def main(argv=None):
                         'collected': info['collected'], 'pending': info['pending'],
                         'works': info['works'], 'evidence': info['evidence'],
                         'changes': info['changes'],
+                        'provenance': info.get('provenance'),
                         'files': [os.path.join(info['out_dir'], f) for f in SEVEN]})
         print('%s %-8s collected=%d pending=%d works=%d -> %s'
               % (pkg['case_id'], pkg['mode'], info['collected'],

@@ -10,12 +10,11 @@
 | 使用说明 | `README.md` |
 | 依赖 | `requirements.txt` |
 | 公开链接 | `GITHUB_URL.txt` |
-| 开发自测 | `selftest/`（不随提交包分发，保留在 GitHub） |
+| 自测 | `selftest/`（三套件，随提交包分发，零参数复跑） |
 
 ## 实测记录（可复跑）
 
-自测脚本保留在 GitHub 作品目录的 `selftest/` 下（不随提交包分发，避免把开发夹具
-当成运行依赖）。在 GitHub 副本中复跑：
+自测脚本在提交包 `selftest/` 下（随包分发，供评审复跑；不是运行依赖）。复跑：
 
 ```bash
 python3 selftest/run_all.py
@@ -33,13 +32,17 @@ python3 verify_terms.py --case resources/frozen_materials/cases/C01/input.json -
 | A | 三案端到端 + 七产物完整性 + raw/ + 包内不被污染 | PASS |
 | B | 正例零误报（三案核验器退出码 0） | PASS |
 | C | **15 个坏例全检出**（从正例产物篡改真实字节） | 15/15 |
-| D | 边界退出码分层（无参数/坏案例/空产物/损坏 JSON/材料缺失） | PASS |
+| D | 边界退出码分层（无参数/坏案例/空产物/损坏 JSON/材料缺失回落/无回落 blocked） | PASS |
 | E | 跨种子字节一致（PYTHONHASHSEED=1/999/12345，**同一工作目录**） | PASS |
 | F | 三模式冻结映射 + 六项变更请求结论 + 7 入口去重为 6 作品 + term_id 保留 | PASS |
 | G | 文档 code ↔ 实现双向零缺口 | PASS |
 | I1–I12 | 不变量反例对照 | 12/12 |
+| CP-A | 官方形态三案：契约真读/回落诚实/落盘确定性/证据层 | 63/63 |
+| CP-B | 坏例：缺契约不伪造/无回落 blocked/空输入不虚假成功 | 11/11 |
+| CP-C | 反例对照：真材料 vs 回落 origin 翻转/篡改 quote 仍拒绝 | 5/5 |
+| CP-D | 边界幂等：重跑步骤稳定/跨种子字节一致/零参数三案 | 4/4 |
 
-**合计 回归 56/56 + 不变量 12/12 = 68/68 PASS。**
+**合计 回归 59/59 + 不变量 12/12 + 契约证据 83/83 = 154/154 PASS。**
 
 ### 三案产出
 
@@ -65,7 +68,7 @@ C03 六项请求执行结论：
 | CR5 尝试新增 | `existing_term_upgraded`（补真证据，不新建重复条目） |
 | CR6 说明访问限制 | `limitation_recorded` |
 
-## 开发中实测发现并修掉的缺陷（10 项）
+## 开发中实测发现并修掉的缺陷（13 项）
 
 1. **词条式定义全被误判为 term_usage**
    Gold Book 的 `Pore with width not exceeding about 2.0 nm (20 Å).`
@@ -120,6 +123,24 @@ C03 六项请求执行结论：
    冻结案的 `output_directory` 相对 input.json 解析后落在包内，
    每跑一次就在 Skill 目录生成 `outputs/`，污染提交包。
    → 冻结材料的产物一律落到本次运行的输出根；回归 A 组断言包内不被污染。
+
+11. **SKILL.md 承诺读官方契约，脚本零实现**（v2，官方实物探针抓出）
+    Step 0 写「读 output_requirements 指向的官方文件，以它为准」，
+    但 grep 7 个脚本 3123 行零命中。
+    → `find_contract()` 真读 instructions/output_requirements/scoring-overview，
+    登记哈希并提取 14 条约束；读不到记 missing 不伪造。
+
+12. **官方案例材料缺失 → blocked 零实质产物**（v2，官方 C01 探针 collected=0）
+    v1 回落链只在「找不到任何案例输入」时启用；官方案例输入存在但
+    materials/ 未随包分发时直接 blocked。
+    → 按角色回落包内冻结材料，origin=case_with_frozen_fallback 如实标注；
+    官方三案探针 collected=4/6/5，独立核验全 0。
+
+13. **空表核验虚假成功 + 回落基准假 critical**（v2）
+    blocked 空表无实质核验对象却报 all_pass/rc0；
+    核验器重建 pkg 时回落生效，拿 6 作品比空表 0 → 假 V08 critical。
+    → 空表标 V00_empty_input_blocked（rc3）；
+    数量基准不可比时标 V08_baseline_not_comparable（warning）跳过核对。
 
 ## 关键设计取舍
 

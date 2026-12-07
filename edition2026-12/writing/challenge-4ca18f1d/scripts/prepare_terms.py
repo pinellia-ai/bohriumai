@@ -16,6 +16,7 @@
 
 本脚本只做准备与候选抽取，**不替 Agent 下学术结论**。
 """
+import hashlib
 import json
 import os
 import re
@@ -24,6 +25,14 @@ import sys
 import term_core as tc
 
 CASE_NAMES = ('input.json', 'case.json')
+# 官方 input.json 用 instructions / output_requirements 两个字段指向
+# common/ 契约文件（相对 input.json 解析）。SKILL.md Step 0 承诺
+# 「读 output_requirements 指向的官方文件，以它为准」——
+# v1 只在文档里写了这句话，脚本零实现（实测 grep 3123 行零命中）。
+# v2 把它变成真实读取：读到什么就登记什么，读不到如实记 missing。
+CONTRACT_FIELDS = (('instructions', 'task-instruction.txt'),
+                   ('output_requirements', 'output-requirements.md'),
+                   ('scoring_overview', 'scoring-overview.md'))
 # 版本快照目录名（v1 / v2 / v1.0 / snapshot-xxx），遍历时跳过
 VERSION_DIR = re.compile(r'^(?:v\d+(?:\.\d+)*|snapshot[-_].*)$', re.I)
 SEARCH_ROOTS = ('/input', '/app/input', '/app/environment', '/environment',
@@ -117,6 +126,99 @@ def resolve(case_path, rel):
     return os.path.abspath(os.path.join(os.path.dirname(case_path), rel))
 
 
+def find_contract(case_path, case):
+    """真读官方 common/ 契约（instructions / output_requirements 指向的文件）。
+
+    官方字段是相对 input.json 的引用（如 ../../common/task-instruction.txt）。
+    字段缺失时按目录约定向上找 common/（与 b54 同法），找不到如实记 missing，
+    **不猜内容、不伪造约束**。返回 {available, files, missing, searched}。
+    """
+    out = {'available': False, 'files': [], 'missing': [], 'searched': []}
+    bases = []
+    if case_path:
+        d = os.path.dirname(os.path.abspath(case_path))
+        for _ in range(5):
+            bases.append(d)
+            parent = os.path.dirname(d)
+            if parent == d:
+                break
+            d = parent
+    for field, name in CONTRACT_FIELDS:
+        # scoring_overview 不是 input.json 的声明字段，只按目录约定找；
+        # 找不到不记 missing（官方 input.json 本就没有这个字段）。
+        rel = case.get(field) if field != 'scoring_overview' else None
+        hit = None
+        if rel:
+            p = resolve(case_path, rel)
+            out['searched'].append(p)
+            if os.path.isfile(p):
+                hit = p
+        if not hit:
+            for base in bases:
+                for cand in (os.path.join(base, 'common', name),
+                             os.path.join(base, 'resources', 'common', name),
+                             os.path.join(base, name)):
+                    out['searched'].append(cand)
+                    if os.path.isfile(cand):
+                        hit = cand
+                        break
+                if hit:
+                    break
+        if hit:
+            txt = read_text(hit)
+            out['files'].append({
+                'field': field, 'name': name, 'path': hit,
+                'bytes': len(txt.encode('utf-8')),
+                'sha256': hashlib.sha256(txt.encode('utf-8')).hexdigest(),
+                'text': txt})
+        elif field != 'scoring_overview':
+            out['missing'].append({'field': field, 'name': name,
+                                   'declared': rel})
+    out['available'] = bool(out['files'])
+    return out
+
+
+def contract_constraints(contract, case=None):
+    """从官方契约原文字面提取硬约束。提不出记 None 待复核，不写 True 冒充。
+
+    每条对应 output-requirements.md / task-instruction.txt 的明文句子，
+    供 run-log 与证据层引用；判据本身仍在 build/verify 里实现。
+    """
+    blob = '\n'.join(f['text'] for f in contract.get('files') or [])
+
+    def hit(*pats):
+        if not blob:
+            return None
+        return any(re.search(p, blob) for p in pats)
+
+    return {
+        'seven_files_required': hit(r'terms\.json', r'pending\.json',
+                                    r'run-log\.json'),
+        'empty_arrays_kept': hit(r'没有待补证或变更也保留空数组文件'),
+        'raw_output_kept': hit(r'原始输出存\s*raw/', r'保存自动原始输出'),
+        'human_revision_actor': hit(r'actor=human', r'人工修订写明'),
+        'collected_not_review': hit(r'collected.{0,20}整理者收录',
+                                    r'选手收录状态不等于第三方评审'),
+        'no_paraphrase_in_quote': hit(r'不要把编者转述放入\s*quote'),
+        'keyword_not_definition': hit(r'仅出现关键词不代表定义已核实'),
+        'no_padding': hit(r'不得为凑数编造', r'不得编造凑数'),
+        'preserve_term_id': hit(r'旧表的\s*term_id\s*尽量保留',
+                                r'保留\s*term_id'),
+        'merge_trace_required': hit(r'合并要记录旧\s*ID\s*的去向'),
+        'before_after_required': hit(r'修正要保存\s*before\s*和\s*after'),
+        # 离线约束在 input.json 的 network_policy 字段（官方实物），
+        # common 正文只有「离线运行」字样；两处任一命中即成立。
+        'offline_materials_only': (
+            case.get('network_policy') == 'offline_materials_only'
+            if case else None) or hit(r'offline_materials_only',
+                                      r'不联网', r'离线运行'),
+        'gain_needs_baseline': hit(r'没有对照不认定增益',
+                                   r'基础\s*Agent\s*对照'),
+        'relative_to_input': hit(r'输入路径相对\s*input\.json',
+                                 r'本地路径相对于相应\s*input\.json'),
+    }
+
+
 def load_source_cards(case_path, source_index_path):
     """读来源卡实物。
 
@@ -190,32 +292,99 @@ def frozen_cases():
     return out
 
 
-def material_provenance(case_path, si, cards):
-    """如实标注材料来源与阅读范围。**不得把自带材料冒充官方案例材料**。"""
+def frozen_materials_map():
+    """包内冻结材料清单（仅在案例声明材料缺失时按角色回落）。"""
+    root = frozen_root()
+    if not root:
+        return {}
+    mdir = os.path.join(root, 'materials')
+    out = {}
+    for role, name in (('source_index', 'sources.json'),
+                       ('existing_library', 'existing-library.json'),
+                       ('evidence_file', 'existing-evidence.json'),
+                       ('change_requests', 'change-requests.json'),
+                       ('brief', 'brief.json')):
+        p = os.path.join(mdir, name)
+        if os.path.isfile(p):
+            out[role] = p
+    cards = os.path.join(mdir, 'source-cards')
+    if os.path.isdir(cards):
+        out['source_cards'] = cards
+    return out
+
+
+def material_provenance(case_path, si, cards, fallback=None):
+    """如实标注材料来源与阅读范围。**不得把自带材料冒充官方案例材料**。
+
+    origin 三档：
+      case_provided            —— 全部用案例声明的材料
+      bundled_frozen_materials —— 案例输入本身就在包内冻结目录
+      case_with_frozen_fallback—— 官方案例输入 + 声明材料缺失，
+                                  按角色回落到包内冻结材料（逐项登记）
+    """
     fr = frozen_root()
     inside = bool(fr and os.path.abspath(case_path).startswith(
         os.path.abspath(fr)))
+    fb = fallback or {}
+    if inside:
+        origin = 'bundled_frozen_materials'
+        note = ('随 Skill 分发的冻结材料（真实公开文献有限摘录，'
+                '已提前公开于 GitHub）；非官方案例自带材料')
+    elif fb:
+        origin = 'case_with_frozen_fallback'
+        note = ('案例 input.json 为官方/外部输入，但其声明的材料未随包分发；'
+                '缺失角色按包内冻结材料回落，逐项见 fallback_roles，'
+                '不冒充官方案例材料')
+    else:
+        origin = 'case_provided'
+        note = '案例 input.json 声明的材料'
     return {
-        'origin': 'bundled_frozen_materials' if inside else 'case_provided',
-        'frozen_root': fr if inside else None,
+        'origin': origin,
+        'frozen_root': fr if (inside or fb) else None,
+        'fallback_roles': sorted(fb),
+        'fallback_paths': {k: fb[k] for k in sorted(fb)},
         'source_index_present': bool(si and os.path.isfile(si)),
         'source_cards_found': len(cards),
-        'note': ('随 Skill 分发的冻结材料（真实公开文献有限摘录，'
-                 '已提前公开于 GitHub）；非官方案例自带材料'
-                 if inside else '案例 input.json 声明的材料'),
+        'note': note,
         'network_used_to_build': False,
     }
 
 
 def build_package(case_path, case, out_dir):
-    """建候选包。返回 (pkg, issues)。"""
+    """建候选包。返回 (pkg, issues)。
+
+    v2 两处关键修正（官方实物实测驱动）：
+    ① 真读 instructions/output_requirements 指向的官方 common 契约；
+    ② 案例声明材料缺失时按角色回落包内冻结材料（origin 如实三档标注）。
+       v1 在「官方案例输入存在但 materials/ 未随包分发」时直接 blocked
+       且零实质产物 —— 实测官方 C01 探针 collected=0，这正是失分点。
+    """
     issues = []
     mode = case.get('mode')
     if mode not in ('audit', 'build', 'maintain'):
         issues.append({'code': 'unknown_mode', 'severity': 'blocked',
                        'detail': mode,
                        'note': 'mode 必须是 audit/build/maintain'})
-    si = resolve(case_path, case.get('source_index'))
+    contract = find_contract(case_path, case)
+    if not contract['available']:
+        issues.append({'code': 'common_contract_unavailable',
+                       'severity': 'warning',
+                       'detail': '未读到官方 common/ 契约文件',
+                       'missing': contract['missing']})
+    fmap = frozen_materials_map()
+    fallback = {}
+
+    def pick(role, rel):
+        """解析一个材料角色：案例声明优先，缺失回落冻结材料（留痕）。"""
+        p = resolve(case_path, rel)
+        if p and os.path.isfile(p):
+            return p
+        if rel and fmap.get(role):
+            fallback[role] = fmap[role]
+            return fmap[role]
+        return p
+
+    si = pick('source_index', case.get('source_index'))
     sources_obj = None
     if si and os.path.isfile(si):
         try:
@@ -228,11 +397,19 @@ def build_package(case_path, case, out_dir):
                        'detail': si,
                        'note': '没有来源索引就无法做任何可核验的术语'})
     cards = load_source_cards(case_path, si)
+    if not cards and fallback.get('source_cards'):
+        cards = {}
+        for fn in sorted(os.listdir(fallback['source_cards'])):
+            p = os.path.join(fallback['source_cards'], fn)
+            if os.path.isfile(p) and fn.lower().endswith(('.md', '.txt')):
+                cards[fn] = read_text(p)
+        if cards:
+            fallback.setdefault('source_cards', fmap['source_cards'])
     if not cards:
         issues.append({'code': 'source_cards_missing', 'severity': 'warning',
                        'detail': '未找到 source-cards/，引文回查仅依赖 '
                                  'sources.json 的 excerpts'})
-    lib = resolve(case_path, case.get('existing_library'))
+    lib = pick('existing_library', case.get('existing_library'))
     lib_obj = None
     if lib:
         if os.path.isfile(lib):
@@ -240,7 +417,7 @@ def build_package(case_path, case, out_dir):
         else:
             issues.append({'code': 'existing_library_missing',
                            'severity': 'warning', 'detail': lib})
-    ev = resolve(case_path, case.get('evidence_file'))
+    ev = pick('evidence_file', case.get('evidence_file'))
     ev_obj = None
     if ev:
         if os.path.isfile(ev):
@@ -248,14 +425,19 @@ def build_package(case_path, case, out_dir):
         else:
             issues.append({'code': 'existing_evidence_missing',
                            'severity': 'warning', 'detail': ev})
-    brief_p = resolve(case_path, case.get('brief') or 'materials/brief.json')
+    # brief 是 build 模式的可选辅助：案例**显式声明**了才解析/回落；
+    # 未声明时按约定路径探测（存在就用），但**不因默认探测失败而回落**——
+    # 否则 audit/maintain 案例（官方本无 brief 字段）会被误标 fallback。
+    brief_rel = case.get('brief')
+    brief_p = pick('brief', brief_rel) if brief_rel else resolve(
+        case_path, 'materials/brief.json')
     brief_obj = None
     if brief_p and os.path.isfile(brief_p):
         try:
             brief_obj = read_json(brief_p)
         except Exception:
             brief_obj = None
-    cr = resolve(case_path, case.get('change_requests'))
+    cr = pick('change_requests', case.get('change_requests'))
     cr_obj = None
     if cr:
         if os.path.isfile(cr):
@@ -266,18 +448,20 @@ def build_package(case_path, case, out_dir):
                            'note': 'maintain 模式必须有变更请求'})
     # 来源去重（同一作品不同入口不重复计数）
     dedup = tc.dedupe_sources((sources_obj or {}).get('sources', []))
-    # 输出目录：**相对 input.json 所在目录**（官方 output_directory）
-    od = case.get('output_directory')
-    prov = material_provenance(case_path, si, cards)
-    if prov['origin'] == 'bundled_frozen_materials':
-        # **包内冻结材料的产物不写回包内**（实测踩到的真问题）：
-        # 否则每跑一次就在 Skill 目录里生成 outputs/，
-        # 既污染提交包，又让"原始材料只读"这条失守。
-        # 一律落到本次运行的输出根下。
-        case_out = os.path.join(out_dir, case.get('case_id', 'C'))
-    else:
-        case_out = resolve(case_path, od) if od else os.path.join(
-            out_dir, case.get('case_id', 'C'))
+    # 输出目录：**一律确定性落到本次输出根 out_dir/CXX**。
+    # v1 对 case_provided 按官方 output_directory 相对 input.json 解析，
+    # 产物写进输入目录树（实测 /tmp/.../cases/C01/outputs/C01），
+    # 评测机按 /app/output 定位时找不到 —— 落盘确定性四件套要求
+    # 产物位置与输入位置解耦，result.json 给绝对路径。
+    case_out = os.path.join(out_dir, case.get('case_id', 'C'))
+    prov = material_provenance(case_path, si, cards, fallback)
+    if fallback:
+        issues.append({'code': 'materials_frozen_fallback',
+                       'severity': 'warning',
+                       'detail': '案例声明材料缺失，按角色回落包内冻结材料',
+                       'roles': sorted(fallback),
+                       'note': 'origin=case_with_frozen_fallback，'
+                               '不冒充官方案例材料'})
     pkg = {
         'case_id': case.get('case_id'), 'mode': mode,
         'domain': case.get('domain'), 'subfield': case.get('subfield'),
@@ -286,14 +470,32 @@ def build_package(case_path, case, out_dir):
         'quantity_policy': case.get('quantity_policy'),
         'network_policy': case.get('network_policy'),
         'case_path': case_path,
+        'case_version': case.get('material_version'),
+        'run_profile': case.get('run_profile'),
+        'submission_binding': case.get('submission_binding'),
         'output_directory': case_out,
+        'output_directory_declared': case.get('output_directory'),
         'output_root': out_dir,
         'materials': {'source_index': si, 'existing_library': lib,
                       'evidence_file': ev, 'change_requests': cr},
+        'materials_missing': sorted(
+            role for role, rel in (
+                ('source_index', case.get('source_index')),
+                ('existing_library', case.get('existing_library')),
+                ('evidence_file', case.get('evidence_file')),
+                ('change_requests', case.get('change_requests')))
+            if rel and not (resolve(case_path, rel)
+                            and os.path.isfile(resolve(case_path, rel)))),
         'sources': sources_obj, 'source_cards': cards,
         'existing_library': lib_obj, 'existing_evidence': ev_obj,
         'change_requests': cr_obj, 'brief': brief_obj,
-        'material_provenance': material_provenance(case_path, si, cards),
+        'official_contract': {
+            'available': contract['available'],
+            'files': [{k: v for k, v in f.items() if k != 'text'}
+                      for f in contract['files']],
+            'missing': contract['missing'],
+            'constraints': contract_constraints(contract, case)},
+        'material_provenance': prov,
         'source_dedup': {'count': dedup['count'],
                          'duplicates': dedup['duplicates'],
                          'works': {k: {'canonical_source_id':
