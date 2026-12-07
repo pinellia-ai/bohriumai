@@ -77,12 +77,49 @@ def find_package(explicit=None, out_dir=None):
     return None
 
 
+def attach_provenance(pkg, out_dir, verify_result):
+    """证据层统一接入点：**任何退出路径都留痕**（含 blocked）。
+
+    S1–S4 每项「设计证据 50% + 行为证据 50%」，行为那一半必须有实际产物。
+    证据层出错只登记 issue，不拖垮主产物。
+    """
+    if not pkg:
+        return {'skipped': 'no_package'}
+    try:
+        import provenance as pv
+        payload = pv.build(pkg, out_dir, verify_result)
+        pv.write(out_dir, payload)
+        with open(os.path.join(out_dir, 'PROVENANCE.md'), 'w',
+                  encoding='utf-8') as fh:
+            fh.write(pv.markdown(payload))
+        return {'path': os.path.abspath(os.path.join(out_dir,
+                                                     'provenance.json')),
+                'steps_executed': payload['task_workflow']['n_executed'],
+                'steps_total': payload['task_workflow']['n_steps'],
+                'verified': payload['verification_boundary'].get('verified'),
+                'all_inputs_hashed':
+                    payload['reproduction']['inputs']['all_inputs_hashed']}
+    except Exception as exc:
+        return {'error': '%s: %s' % (type(exc).__name__, exc)}
+
+
 def blocked(out_dir, reason, detail, extra=None):
     res = {'case_id': (extra or {}).get('case_id'), 'status': 'blocked',
            'reason': reason, 'detail': detail, 'result': None,
            'evidence': [], 'uncertainties': [detail],
            'output_dir': os.path.abspath(out_dir)}
     res.update(extra or {})
+    # blocked 也要留证据痕：读得到包就记真实状态，读不到就如实记 skipped
+    pkg = None
+    pp = (extra or {}).get('package_path') or find_package(None, out_dir)
+    if pp and os.path.isfile(pp):
+        try:
+            pkg = json.load(open(pp, encoding='utf-8'))
+        except Exception:
+            pkg = None
+    res['provenance'] = attach_provenance(
+        pkg, out_dir, {'status': 'blocked', 'rows': [], 'issues': [],
+                       'coverage': {'pass': False}})
     res['result_path'] = os.path.abspath(os.path.join(out_dir, 'result.json'))
     jdump(res['result_path'], res)
     print('BLOCKED %s: %s' % (reason, detail))
@@ -291,9 +328,12 @@ def main(argv):
     with open(os.path.join(out_dir, 'judgments.md'), 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines) + '\n')
 
-    jdump(os.path.join(out_dir, 'check_report.json'),
-          {'status': status, 'issues': issues, 'pending_review': pending,
-           'coverage': cov, 'rows': rows})
+    check_report = {'status': status, 'issues': issues,
+                    'pending_review': pending, 'coverage': cov, 'rows': rows}
+    jdump(os.path.join(out_dir, 'check_report.json'), check_report)
+    # 证据层：用**本次真核验结果**建 provenance（不采信自报，不靠文件存在性）
+    res['provenance'] = attach_provenance(pkg, out_dir, check_report)
+    jdump(res['result_path'], res)
     print('VERIFY %s | candidates=%d judged=%d binary=%d harm_risk=%s'
           % (status, len(cands), n_checked, n_binary, harm or 'none'))
     print('result -> %s' % res['result_path'])

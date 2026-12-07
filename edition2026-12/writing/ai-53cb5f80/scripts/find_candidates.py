@@ -86,22 +86,41 @@ def walk_inputs(roots=None):
                 yield os.path.abspath(os.path.join(dp, f))
 
 
-def load_case(explicit=None):
+def load_cases(explicit=None):
+    """发现**全部**案例。官方布局是 environment/cases/C01,C02,C03 三案，
+    v1 的 load_case 只 return 第一个 → C02/C03 整份输出缺失，
+    按题面「整份案例输出缺失时该案例 R 按 0 分计」直接失两案分。
+    """
     if explicit and os.path.isfile(explicit):
         try:
-            return json.load(open(explicit, encoding='utf-8')), \
-                os.path.abspath(explicit)
+            return [(json.load(open(explicit, encoding='utf-8')),
+                     os.path.abspath(explicit))]
         except Exception:
-            return None, None
+            return []
+    out, seen = [], set()
     for p in walk_inputs():
-        if os.path.basename(p) == 'input.json':
-            try:
-                d = json.load(open(p, encoding='utf-8'))
-            except Exception:
-                continue
-            if isinstance(d, dict) and (d.get('material') or d.get('case_id')):
-                return d, p
-    return None, None
+        if os.path.basename(p) != 'input.json':
+            continue
+        try:
+            d = json.load(open(p, encoding='utf-8'))
+        except Exception:
+            continue
+        if not isinstance(d, dict) or not (d.get('material')
+                                           or d.get('case_id')):
+            continue
+        key = d.get('case_id') or p
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((d, p))
+    out.sort(key=lambda x: (x[0].get('case_id') or '', x[1]))
+    return out
+
+
+def load_case(explicit=None):
+    """单案接口（保留兼容）：取排序后的第一个案例。"""
+    cs = load_cases(explicit)
+    return cs[0] if cs else (None, None)
 
 
 def find_docx(case, case_path, explicit=None):
@@ -210,17 +229,153 @@ def sentence_of(text, start, end):
     return {'text': text, 'start': 0, 'end': len(text)}
 
 
-def build_candidates(doc, case):
-    """三种来源合并出候选清单，**分组语义优先**。
+CONTRACT_FIELDS = (('common_task', 'task-instruction.txt'),
+                   ('common_output', 'output-requirements.md'))
 
-    1) input.json 的 candidate_groups：同组多高亮 = 一个候选（官方明文）
-    2) Word 正文/批注里显式写出的 C0X-N / P01-N 编号
-    3) 都没有时：按黄色高亮顺序生成序号候选，并**显式标注是推断的**
-       （不假装知道官方编号；uncertainties 里说明）
+
+def find_contract(case_path, case):
+    """**真读**官方共用契约（input.json 的 common_task / common_output 指向）。
+
+    v1 的 SKILL.md Step 0 写了 `cat /input/common/task-instruction.txt`，
+    但 5 个脚本 1993 行里 grep `common_task|common_output` 零命中 ——
+    契约只存在于文档承诺，运行时从没读过。本题 S3「明确读取方式」
+    与 R2「可回查依据」都要求实际记录，不是声称。
+
+    找不到就如实记 missing，**不猜内容、不伪造约束**。
+    """
+    out = {'available': False, 'files': [], 'missing': [], 'searched': []}
+    bases = []
+    if case_path:
+        d = os.path.dirname(os.path.abspath(case_path))
+        for _ in range(5):
+            bases.append(d)
+            nd = os.path.dirname(d)
+            if nd == d:
+                break
+            d = nd
+    for field, name in CONTRACT_FIELDS:
+        rel = (case or {}).get(field)
+        hit = None
+        if rel and case_path:
+            p = os.path.abspath(os.path.join(
+                os.path.dirname(os.path.abspath(case_path)), rel))
+            out['searched'].append(p)
+            if os.path.isfile(p):
+                hit = p
+        if not hit:
+            for base in bases:
+                for cand in (os.path.join(base, 'common', name),
+                             os.path.join(base, 'environment', 'common', name),
+                             os.path.join(base, 'resources', 'common', name),
+                             os.path.join(base, name)):
+                    out['searched'].append(cand)
+                    if os.path.isfile(cand):
+                        hit = cand
+                        break
+                if hit:
+                    break
+        if hit:
+            with open(hit, encoding='utf-8', errors='replace') as fh:
+                txt = fh.read()
+            out['files'].append({
+                'field': field, 'name': name, 'path': hit,
+                'bytes': len(txt.encode('utf-8')),
+                'sha256': hashlib.sha256(txt.encode('utf-8')).hexdigest(),
+                'text': txt})
+        else:
+            out['missing'].append({'field': field, 'name': name,
+                                   'declared': rel})
+    out['available'] = bool(out['files'])
+    return out
+
+
+def contract_constraints(contract, case=None):
+    """从契约原文**字面**提取本题硬约束。提不出记 None 待复核，不写 True 冒充。
+
+    「路径相对于本 input.json」这句在 input.json 的 `instruction` 字段里，
+    不在 common 正文（实测：只读 common 两文件时该项为 False）。
+    """
+    blob = '\n'.join(f['text'] for f in contract.get('files') or [])
+    if case and case.get('instruction'):
+        blob += '\n' + str(case['instruction'])
+
+    # 契约一份都没读到时**一律记 None 待复核**，不能报 False ——
+    # False 是「读到了原文但没这句」的实测结论，None 是「没读到无法判断」。
+    # 混淆两者会让「契约缺失」看起来像「契约明确不要求」（实测抓出）。
+    has_common = bool(contract.get('files'))
+
+    def hit(*pats):
+        if not has_common:
+            return None
+        return any(re.search(p, blob) for p in pats)
+
+    # 这两项的依据在 input.json 的 instruction 字段，与 common 无关，
+    # 只要 instruction 读到了就能给实测结论。
+    def hit_case(*pats):
+        txt = str((case or {}).get('instruction') or '')
+        if not txt:
+            return None
+        return any(re.search(p, txt) for p in pats)
+
+    return {
+        'six_fields_per_candidate': hit(r'候选编号.*表达特征', r'语境功能'),
+        'strict_binary': hit(r'仅二选一', r'二选一'),
+        'no_rewrite': hit(r'不改写原文'),
+        'no_scope_expansion': hit(r'不扩大候选范围'),
+        'pattern_not_verdict': hit(r'形式触发不自动代表', r'不自动代表应修改'),
+        'group_one_verdict': hit(r'同组多个高亮仅对应一个候选编号'),
+        'word_authority': (hit(r'以案例\s*Word\s*中的作者要求')
+                           or hit_case(r'以\s*Word\s*为准'))
+                          if (has_common or (case or {}).get('instruction'))
+                          else None,
+        'no_fabrication': hit(r'不得补造事实', r'不得编造'),
+        'outer_five_fields': hit(r'case_id.*result.*evidence.*status',
+                                 r'统一外层字段'),
+        'result_not_replaced': hit(r'不得以外层字段替代'),
+        'traceable_to_input_id': hit(r'必须能逐项回查到输入编号'),
+        'missing_must_be_declared': hit(r'说明缺项和影响'),
+        'relative_to_input': hit_case(r'路径相对于本\s*input\.json'),
+    }
+
+
+def highlight_para_indices(doc):
+    """**候选基准集**：所有含黄色高亮（或黄底 shd）的正文段落。
+
+    题面三个案例都写「对 N 个**黄色高亮候选**逐项判断」——
+    高亮才是候选的客观定义，编号只是标签。
+    v1 把「扫到任意 C0X-N 字样」当作候选来源，且只要扫到 1 个就
+    抑制高亮兜底（`if not cands`）。官方 Word 不随包发放内部标签，
+    正文/批注里偶然出现一次编号（如批注写「C01-2 是核心定义」），
+    就会让 8 个候选塌成 1 个 —— 实测 C01/C02/C03 各只剩 1 个。
+    """
+    out = []
+    for p in doc['paragraphs']:
+        if 'in_table' in p:
+            continue                      # 表格单元格是作者要求表，不是候选
+        hl = [h for h in p['highlights']
+              if str(h['color']).lower() == 'yellow'
+              or str(h['color']).lower().startswith('shd:')]
+        if hl:
+            out.append(p['index'])
+    return out
+
+
+def build_candidates(doc, case):
+    """候选清单 = **高亮基准集**（客观） + 分组语义（官方） + 编号赋名。
+
+    顺序固定，判据互不抑制：
+    1) 基准集：所有含黄色高亮的正文段（题面「N 个黄色高亮候选」）
+    2) input.json 的 candidate_groups：同组多高亮 = **一个**候选（官方明文）
+    3) 赋名：Word 段首显式编号 > 按基准集顺序生成序号（标注 inferred）
+    4) **覆盖核验**：基准集里没被任何候选覆盖的高亮段必须报出来，
+       不允许静默丢候选（v1 的塌陷正是静默发生的）。
+
+    没有高亮时（Word 只用编号标注候选）退回显式编号来源，如实标注。
     """
     issues, cands = [], []
     groups = (case or {}).get('candidate_groups') or []
     case_id = (case or {}).get('case_id')
+    base_paras = highlight_para_indices(doc)
     grouped_paras = set()
     grouped_spans = []
 
@@ -291,9 +446,11 @@ def build_candidates(doc, case):
             'context': context_window(doc, hit_para),
         })
 
-    # ---- 2 Word 里显式写出的编号
+    # ---- 2 收集 Word 里的显式编号（**只用于赋名，不用于决定有没有候选**）
     explicit = {}
     for p in doc['paragraphs']:
+        if 'in_table' in p:
+            continue
         for cid, s, e in ids_in_text(p['text']):
             explicit.setdefault(cid, []).append(
                 {'para': p['index'], 'start': s, 'end': e})
@@ -303,68 +460,134 @@ def build_candidates(doc, case):
                 explicit.setdefault(cid, []).append(
                     {'para': c['anchored_para'], 'start': None, 'end': None,
                      'from_comment': c['id']})
-    have = {c['candidate_id'] for c in cands}
-    for cid in sorted(explicit, key=lambda x: (x.split('-')[0],
-                                              int(x.split('-')[1]))):
-        if cid in have:
-            continue
-        locs = explicit[cid]
-        paras = sorted({l['para'] for l in locs})
-        # 编号写在段首 = 候选定义处；写在段中/表格 = 可能只是提及
-        defs = []
-        for l in locs:
-            p = doc['paragraphs'][l['para']]
-            at_start = l['start'] is not None and \
-                p['text'][:l['start']].strip() == ''
-            if at_start and 'in_table' not in p:
-                defs.append(l['para'])
-        use = sorted(set(defs)) if defs else paras
-        if not defs:
-            issues.append({'code': 'candidate_id_mention_only',
-                           'severity': 'warning', 'candidate': cid,
-                           'detail': '编号未在段首出现，按提及处所在段登记，'
-                                     '位置需复核'})
-        idx = use[0]
+
+    def id_defined_at(idx):
+        """该段**段首**是否写出编号（写在段中/批注里只是提及，不能赋名）。"""
         ptext = doc['paragraphs'][idx]['text']
-        hl = [h for h in doc['paragraphs'][idx]['highlights']]
+        for cid, s, e in ids_in_text(ptext):
+            if ptext[:s].strip() == '':
+                return cid
+        return None
+
+    have = {c['candidate_id'] for c in cands}
+    covered = set(grouped_paras)
+
+    # ---- 3 基准集赋名：段首编号优先，否则按**候选序位**生成序号
+    # 序位 = 该段在「高亮段 ∪ 分组锚定段」有序并集中的位次，
+    # **不是「跳过分组后的计数器」**——分组候选在中间时计数器会错位，
+    # 让后续候选撞上分组已占用的编号（如分组占 C01-3，第 4 段又生成 C01-3）。
+    slots = sorted(set(base_paras) | grouped_paras)
+    rank = {idx: i + 1 for i, idx in enumerate(slots)}
+    prefix = case_id or 'C01'
+    # **官方分组声明的编号一律先占位**：分组 id 与其所在段的序位可能不一致
+    # （如分组声明 C01-3 却锚在第 4 段）。不预留就会让第 3 段生成同名 C01-3，
+    # 出现重复 ID → 题面「ID 重复时标记评审失败」（实测抓出）。
+    reserved = set()
+    for c in cands:
+        m = re.match(r'^%s-(\d+)$' % re.escape(prefix), c['candidate_id'] or '')
+        if m:
+            reserved.add(int(m.group(1)))
+
+    def free_ordinal(start):
+        n = start
+        while n in reserved or '%s-%d' % (prefix, n) in have:
+            n += 1
+        reserved.add(n)
+        return '%s-%d' % (prefix, n)
+
+    inferred = []
+    for idx in base_paras:
+        if idx in covered:
+            continue
+        named = id_defined_at(idx)
+        auto = free_ordinal(rank[idx])
+        cid = named if (named and named not in have) else auto
+        if cid in have:
+            issues.append({'code': 'candidate_id_conflict',
+                           'severity': 'warning', 'para': idx,
+                           'detail': '段首编号 %s 与已有候选冲突，'
+                                     '按序位改用 %s' % (cid, auto)})
+            cid = auto
+        if auto != '%s-%d' % (prefix, rank[idx]):
+            issues.append({'code': 'candidate_ordinal_shifted',
+                           'severity': 'warning', 'candidate': cid,
+                           'para': idx,
+                           'detail': '该段序位 %d 的编号已被官方分组声明占用，'
+                                     '顺延到 %s；候选位置由高亮客观确定，'
+                                     '编号需与官方清单核对'
+                                     % (rank[idx], cid)})
+        if not named:
+            inferred.append(cid)
+        have.add(cid)
+        covered.add(idx)
+        ptext = doc['paragraphs'][idx]['text']
+        hl = doc['paragraphs'][idx]['highlights']
         cands.append({
-            'candidate_id': cid, 'located': True, 'source': 'word_explicit_id',
-            'para_indices': use, 'text': ptext,
+            'candidate_id': cid, 'located': True,
+            'source': ('word_explicit_id' if named
+                       else 'inferred_from_highlights'),
+            'para_indices': [idx], 'text': ptext,
             'highlighted_expressions': hl,
             'is_group': False,
-            'sentence': sentence_of(ptext, 0, len(ptext)),
+            'sentence': sentence_of(ptext, hl[0]['start'], hl[0]['end']),
             'role': para_role(doc, idx),
             'context': context_window(doc, idx),
-            'id_defined_at_paragraph_start': bool(defs),
+            'id_defined_at_paragraph_start': bool(named),
         })
+    if inferred:
+        issues.append({'code': 'candidate_ids_inferred',
+                       'severity': 'warning',
+                       'candidates': inferred,
+                       'detail': '这些候选所在段的段首未写出编号，按黄色高亮'
+                                 '顺序生成序号；**编号本身需与官方清单核对**。'
+                                 '候选的存在与位置由高亮客观确定，不受影响'})
 
-    # ---- 3 兜底：按高亮顺序推断（显式标注 inferred）
-    if not cands:
-        prefix = case_id or 'C01'
-        n = 0
-        for p in doc['paragraphs']:
-            if p['index'] in grouped_paras or not p['highlights']:
+    # ---- 4 无高亮时退回显式编号来源（Word 只用编号标注候选的形态）
+    if not base_paras:
+        for cid in sorted(explicit, key=lambda x: (x.split('-')[0],
+                                                  int(x.split('-')[1]))):
+            if cid in have:
                 continue
-            n += 1
-            cid = '%s-%d' % (prefix, n)
+            locs = explicit[cid]
+            defs = [l['para'] for l in locs
+                    if l['start'] is not None
+                    and doc['paragraphs'][l['para']]['text'][:l['start']]
+                    .strip() == '']
+            use = sorted(set(defs)) if defs else sorted({l['para']
+                                                         for l in locs})
+            if not defs:
+                issues.append({'code': 'candidate_id_mention_only',
+                               'severity': 'warning', 'candidate': cid,
+                               'detail': '无黄色高亮且编号未在段首出现，'
+                                         '按提及处所在段登记，位置需复核'})
+            idx = use[0]
+            ptext = doc['paragraphs'][idx]['text']
+            have.add(cid)
+            covered.add(idx)
             cands.append({
                 'candidate_id': cid, 'located': True,
-                'source': 'inferred_from_highlights',
-                'para_indices': [p['index']], 'text': p['text'],
-                'highlighted_expressions': p['highlights'],
+                'source': 'word_explicit_id',
+                'para_indices': use, 'text': ptext,
+                'highlighted_expressions': doc['paragraphs'][idx]['highlights'],
                 'is_group': False,
-                'sentence': sentence_of(p['text'],
-                                        p['highlights'][0]['start'],
-                                        p['highlights'][0]['end']),
-                'role': para_role(doc, p['index']),
-                'context': context_window(doc, p['index']),
+                'sentence': sentence_of(ptext, 0, len(ptext)),
+                'role': para_role(doc, idx),
+                'context': context_window(doc, idx),
+                'id_defined_at_paragraph_start': bool(defs),
             })
         if cands:
-            issues.append({'code': 'candidate_ids_inferred',
+            issues.append({'code': 'no_highlight_candidates',
                            'severity': 'warning',
-                           'detail': 'input.json 无 candidate_groups 且 Word '
-                                     '未写出候选编号；按黄色高亮顺序推断编号，'
-                                     '**编号本身需与官方清单核对**'})
+                           'detail': '正文无黄色高亮，候选来源退回 Word 显式编号；'
+                                     '与题面「黄色高亮候选」形态不同，需复核'})
+
+    # ---- 5 覆盖核验：基准集里没被覆盖的高亮段必须报出来，不许静默丢
+    uncovered = [i for i in base_paras if i not in covered]
+    if uncovered:
+        issues.append({'code': 'highlight_candidate_uncovered',
+                       'severity': 'error', 'paras': uncovered,
+                       'detail': '这些段含黄色高亮但未被任何候选覆盖；'
+                                 '不得静默丢候选，须复核分组映射或高亮解析'})
     # **按编号自然序排序**：分组候选先被处理，若不排序 C01-8 会排在 C01-1 前面，
     # 卷宗与交付表顺序错乱，人和评审都难逐项核对（实测发现）。
     def key(c):
@@ -375,32 +598,17 @@ def build_candidates(doc, case):
     return cands, issues
 
 
-def main(argv):
-    opts, pos = {}, []
-    i = 0
-    while i < len(argv):
-        if argv[i].startswith('--'):
-            k = argv[i][2:]
-            if i + 1 < len(argv) and not argv[i + 1].startswith('--'):
-                opts[k] = argv[i + 1]
-                i += 2
-                continue
-            opts[k] = True
-        else:
-            pos.append(argv[i])
-        i += 1
-    # 与本系列其他脚本接口一致：--out / --out-dir / 位置参数
-    out_dir = os.path.abspath(opts.get('out') or opts.get('out-dir') or
-                              (pos[0] if pos else discover_out_dir()))
+def process_case(case, case_path, out_dir, docx_override=None):
+    """处理**一个**案例，产物落 out_dir（多案时是 out_dir/CXX）。"""
     os.makedirs(out_dir, exist_ok=True)
-
-    case, case_path = load_case(opts.get('case'))
-    docxs = find_docx(case, case_path, opts.get('docx'))
+    docxs = find_docx(case, case_path, docx_override)
     if not docxs:
         return blocked(out_dir, 'no_word_input',
-                       '在 /input、/app/input、/app、. 下未找到合法 .docx。'
-                       '不猜内容、不编造稿件。',
-                       {'searched_roots': list(INPUT_ROOTS)})
+                       '未找到本案合法 .docx（声明路径 %s）。'
+                       '不猜内容、不编造稿件。'
+                       % ((case or {}).get('material') or {}).get('path'),
+                       {'searched_roots': list(INPUT_ROOTS),
+                        'case_id': (case or {}).get('case_id')})
     path = docxs[0]
     try:
         doc = D.read_docx(path)
@@ -433,8 +641,28 @@ def main(argv):
                              doc['full_text'][:2000], re.I) and \
         len(re.findall(r'[\u4e00-\u9fa5]', doc['full_text'][:2000])) < 20 else 'zh'
 
-    pkg = {'schema': 'b4-context-judgment/v1',
+    contract = find_contract(case_path, case)
+    if not contract['available']:
+        issues.append({'code': 'common_contract_unavailable',
+                       'severity': 'warning',
+                       'missing': contract['missing'],
+                       'detail': '官方共用契约未读到；约束项记 None 待复核，'
+                                 '不猜内容'})
+    elif contract['missing']:
+        issues.append({'code': 'common_contract_partial',
+                       'severity': 'warning',
+                       'missing': contract['missing'],
+                       'detail': '部分共用契约缺失，对应约束记 None'})
+
+    pkg = {'schema': 'b4-context-judgment/v2',
            'case_id': (case or {}).get('case_id'),
+           'case_path': case_path,
+           'official_contract': {
+               'available': contract['available'],
+               'files': [{k: v for k, v in f.items() if k != 'text'}
+                         for f in contract['files']],
+               'missing': contract['missing'],
+               'constraints': contract_constraints(contract, case)},
            'source_docx': path, 'source_sha256': got,
            'material_sha256_expected': want, 'material_hash_matches': hash_ok,
            'language': lang, 'para_count': doc['para_count'],
@@ -535,6 +763,80 @@ def main(argv):
              lang))
     print('dossier -> %s' % os.path.join(out_dir, 'dossier.md'))
     return EXIT_ISSUES if has_error else EXIT_OK
+
+
+def main(argv):
+    opts, pos = {}, []
+    i = 0
+    while i < len(argv):
+        if argv[i].startswith('--'):
+            k = argv[i][2:]
+            if i + 1 < len(argv) and not argv[i + 1].startswith('--'):
+                opts[k] = argv[i + 1]
+                i += 2
+                continue
+            opts[k] = True
+        else:
+            pos.append(argv[i])
+        i += 1
+    # 与本系列其他脚本接口一致：--out / --out-dir / 位置参数
+    out_dir = os.path.abspath(opts.get('out') or opts.get('out-dir') or
+                              (pos[0] if pos else discover_out_dir()))
+    os.makedirs(out_dir, exist_ok=True)
+
+    cases = load_cases(opts.get('case'))
+    if not cases:
+        return blocked(out_dir, 'no_case_input',
+                       '未找到任何 input.json（/input、/app/input、/app、.）。',
+                       {'searched_roots': list(INPUT_ROOTS)})
+    if len(cases) == 1:
+        return process_case(cases[0][0], cases[0][1], out_dir,
+                            opts.get('docx'))
+
+    # ---- 多案例：逐案落 out_dir/CXX，再落聚合 result.json
+    # 题面「整份案例输出缺失时该案例 R 按 0 分计」→ 三案必须都有产物。
+    rows, worst = [], EXIT_OK
+    for case, cp in cases:
+        cid = case.get('case_id') or ('case%d' % (len(rows) + 1))
+        sub = os.path.join(out_dir, cid)
+        rc = process_case(case, cp, sub, opts.get('docx'))
+        worst = max(worst, rc)
+        rp = os.path.join(sub, 'result.json')
+        r = json.load(open(rp, encoding='utf-8')) if os.path.isfile(rp) else {}
+        rr = r.get('result') or {}
+        rows.append({'case_id': cid, 'status': r.get('status'),
+                     'reason': r.get('reason'), 'exit_code': rc,
+                     'candidate_count': rr.get('candidate_count'),
+                     'candidate_ids': rr.get('candidate_ids'),
+                     'result_path': os.path.abspath(rp),
+                     'dossier_path': rr.get('dossier_path')})
+    n_ok = len([r for r in rows if r['candidate_count']])
+    agg = {'case_id': [r['case_id'] for r in rows],
+           'status': ('ok' if worst == EXIT_OK else
+                      'partial' if n_ok else 'blocked'),
+           'result': {'stage': 'candidates_extracted',
+                      'case_count': len(rows),
+                      'cases_with_candidates': n_ok,
+                      'cases': rows,
+                      'next': '逐案读 <out>/<CXX>/dossier.md 写 judgments.txt，'
+                              '再对该子目录跑 apply_judgments.py + '
+                              'verify_judgments.py'},
+           'evidence': [{'kind': 'per_case_result',
+                         'path': r['result_path']} for r in rows],
+           'uncertainties': [
+               {'kind': 'verdict_requires_context',
+                'note': '本步只定位候选与语境，不给二元结论'}]
+               + [{'kind': 'case_blocked', 'case_id': r['case_id'],
+                   'reason': r['reason']} for r in rows
+                  if not r['candidate_count']],
+           'output_dir': os.path.abspath(out_dir)}
+    agg['result_path'] = os.path.abspath(os.path.join(out_dir, 'result.json'))
+    jdump(agg['result_path'], agg)
+    print('CASES %d | with_candidates=%d | %s'
+          % (len(rows), n_ok,
+             ', '.join('%s:%s' % (r['case_id'], r['candidate_count'])
+                       for r in rows)))
+    return worst
 
 
 if __name__ == '__main__':

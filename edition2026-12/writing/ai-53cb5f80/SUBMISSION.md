@@ -52,11 +52,12 @@
 |---|---|---|
 | `SKILL.md` | — | 入口：核心分工 → 读契约 → 候选与语境 → 判断四问 → 写回核验 → 定点修 |
 | `scripts/docx_read.py` | 376 | **纯标准库** docx 读取层 |
-| `scripts/find_candidates.py` | 540 | 候选发现（含分组语义）+ 语境卷宗 |
+| `scripts/find_candidates.py` | 842 | **高亮基准集**候选发现 + 分组语义 + 契约真读 + 多案例聚合 + 语境卷宗 |
 | `scripts/judgment_check.py` | 279 | 七个核验项 J1–J7 |
 | `scripts/apply_judgments.py` | 312 | 判断确定性写回 |
-| `scripts/verify_judgments.py` | 303 | 核验并落统一契约产物 |
-| `selftest/`（4 脚本） | 1036 | 造材料 + 回归 + 不变量 + 编排 |
+| `scripts/verify_judgments.py` | 343 | 核验并落统一契约产物 + 证据层统一接入 |
+| `scripts/provenance.py` | 358 | **证据层**：流程留痕／核验逐项计数／输入哈希／复现记录 |
+| `selftest/`（5 脚本） | 1685 | 造材料 + 回归 + 不变量 + **官方形态实测** + 编排 |
 
 包根与 `scripts/` 各放一份脚本，两种挂载路径都能直接调用。
 
@@ -68,8 +69,21 @@
 结合各项内容输出一次判断。」
 C01-8 的「其一…其五」五个高亮 = 一个候选、一条判断；C03-12 的「第一…第六」同理。
 按高亮逐个编号会多出 4~5 个不存在的 ID，评审「ID 不符、重复或缺项时标记评审失败」。
-候选编号三来源优先级：`candidate_groups` → Word 显式编号 → 高亮顺序推断
-（最后一种显式标 `candidate_ids_inferred`，不假装知道官方编号）。
+
+**1b. 候选基准集 = 黄色高亮段，编号只用于赋名（v2 核心修法）。**
+题面三个案例都写「对 N 个**黄色高亮候选**逐项判断」，同时明说「内部标签与
+检查记录不随答题包发放」——官方 Word 正文通常**不写出** `C01-1` 这种编号。
+所以候选的客观定义是高亮，不是编号字样：
+① 基准集 = 所有含黄色高亮（含 `w:shd` 黄底）的正文段（表格单元格除外）；
+② `candidate_groups` 声明的分组合成一个候选，其编号**先占位**；
+③ 段首写出编号就用它赋名，否则按候选序位生成并标 `candidate_ids_inferred`；
+④ 基准集里未被覆盖的高亮段报 `highlight_candidate_uncovered`（error），
+**不许静默丢候选**。序位被分组占用时顺延并标 `candidate_ordinal_shifted`，
+避免重复 ID。无高亮时退回显式编号来源并标 `no_highlight_candidates`。
+
+**1c. 三案都要有产物。** 题面「整份案例输出缺失时该案例 R 按 0 分计」。
+`find_candidates.py` 零参数发现**全部**案例，逐案落 `<out>/C01,C02,C03`，
+再在 `<out>/result.json` 落聚合索引（每案候选数 + 产物绝对路径）。
 
 **2. 判断四问（写进 SKILL.md，Agent 按顺序问）。**
 ① 它在这段里干什么？② 删掉它会丢什么？③ 它只是包装吗？④ 依据在哪？
@@ -95,7 +109,25 @@ Agent 写一个 `judgments.txt`（`=== C01-1 ===` 分隔 + 五个字段行），
 未知编号**显式拒绝**（不得扩大候选范围）；缺判断如实登记，
 **不替 Agent 猜一个二元结论**；分组候选只接受一条判断。
 
-**6. 三脚本接口一致**：`--out` / `--out-dir` / 位置参数都认。
+**6. 脚本接口一致**：`--out` / `--out-dir` / 位置参数都认。
+
+**8. 契约真读，不靠文档承诺（v2）。**
+`find_candidates.py` 真读 input.json 的 `common_task` / `common_output`
+指向的两份官方文件，算 SHA-256 入清单，从原文**字面**提取 13 条硬约束
+（严格二元／不改写／不扩范围／形式触发不等于应修改／分组单判断／
+外层五字段／result 不可被替代／可逐项回查输入编号／路径相对 input.json 等）。
+读不到就记 `missing` 并把对应约束记 **`null`（不是 `False`）**——
+`False` 是「读到原文但没这句」的实测结论，`null` 是「没读到无法判断」，
+混淆两者会让契约缺失看起来像「契约明确不要求」。
+
+**9. 证据层：行为证据必须落成产物（v2）。**
+题面 S1–S4 共 100 分，每项按「设计证据 50% + 行为证据 50%」给分。
+只有 SKILL.md 写了流程 = 只拿到设计那一半。`scripts/provenance.py` 在
+verify 的**统一出口**（含 blocked 路径）落 `provenance.json` + `PROVENANCE.md`：
+六步流程的实际状态、J1–J7 的**逐项 pass/fail/待复核计数**（从核验器真实结果读，
+不采信自报、不靠文件存在性以保幂等）、input.json/Word/契约的真实字节与 SHA-256
+（Word 声明哈希与实际并列）、脚本版本哈希 + Python/平台 + 一条可重跑命令。
+`verdict_correctness` 恒 `null`。
 
 **7. 零第三方依赖。** 本题 `public-manifest.json` 的 resources
 只声明 5 个 `kind=data`，**没有任何工具**。不能赌 python-docx 存在，
@@ -104,11 +136,13 @@ docx 用标准库 `zipfile` + `xml.etree` 读。
 ### 如何调用与复用
 
 ```bash
-python3 /skills/weekly-skill/find_candidates.py     # 零参数，出候选与卷宗
-cat /app/output/dossier.md                          # 读语境
-#   → Agent 写 /app/output/judgments.txt（逐候选二元判断 + 五字段）
-python3 /skills/weekly-skill/apply_judgments.py     # 确定性写回
-python3 /skills/weekly-skill/verify_judgments.py    # 核验落盘
+python3 /skills/weekly-skill/find_candidates.py     # 零参数，出**三案**候选与卷宗
+cat /app/output/C01/dossier.md                      # 逐案读语境
+#   → Agent 写 /app/output/C01/judgments.txt（逐候选二元判断 + 五字段）
+for C in C01 C02 C03; do
+  python3 /skills/weekly-skill/apply_judgments.py  --out /app/output/$C
+  python3 /skills/weekly-skill/verify_judgments.py --out /app/output/$C
+done
 ```
 
 复用到新案例：换 Word 与 input.json 即可。脚本不硬编码案例编号、候选数量、
@@ -127,7 +161,24 @@ python3 /skills/weekly-skill/verify_judgments.py    # 核验落盘
 |---|---|
 | 1 造材料 | 11 份文件 + **135 个判断变体** |
 | 2 全场景回归 | **57/57 PASS** |
-| 3 不变量 | **12 项 ALL PASS** |
+| 3 不变量 | **12/12 PASS** |
+| 4 **官方形态实测** | **97/97 PASS** |
+
+合计 **166/166**。五个 selftest 文件随包分发，评审可直接复跑。
+
+### 官方形态实测（`selftest/official_probe_test.py`，97/97 PASS）
+
+用**官方公开集的 input.json 字段与 common 原文逐字**造官方目录布局
+（`environment/cases/C01,C02,C03` + `environment/common`），
+Word **去掉段首编号**（模拟「内部标签不随答题包发放」的真实形态）跑全链路。
+
+| 组 | 项数 | 实测内容 |
+|---|---|---|
+| OP-A | 62 | 三案全部处理 rc0 / 聚合列出 C01·C02·C03 / 候选数 **8·8·12** 精确 / ID 序列精确 / **编号↔段落零错位** / 无 error 级 issue / 契约真读两文件 + SHA-256 真实 / **13 条约束全 True** / apply rc0 / verify rc0 / 外层五字段 / judgments 条数 / 全部严格二元 / 无误伤风险 / 证据层 **5of6 步** / verified=true / all_inputs_hashed=true / **J4 逐项 pass 计数等于候选数** / PROVENANCE.md 落盘 / verdict_correctness=null / 输入树不被污染 |
+| OP-B | 10 | **批注提及一次编号仍保 8 候选**（v1 在此塌成 1）/ 段首编号形态来源正确且与基准一致 / **分组占中间序位（C01-3）无重复 ID** / 无高亮退回显式来源并 warn |
+| OP-C | 11 | 契约全缺 → available=false + 缺项列出 + **依赖 common 的约束记 null 不记 False** / input.json 来源的约束仍给实测 True / warning 留痕 / 候选仍 8 / **rc0 不虚报 blocked** / 契约在与不在真值翻转（证明真读非硬编码）/ 只缺一份 → partial |
+| OP-D | 10 | 编造依据检出 rc1 / **严重误伤 C01-2 检出** / 越界编号 C01-99 拒绝 / 无输入 rc2 仍落 result + 外层齐全 + 证据层诚实记 skipped / verify 无包 rc2 / **有候选无判断不虚假成功**（status≠success，Step1 记 not_run） |
+| OP-E | 4 | **同一工作目录** PYTHONHASHSEED 1 vs 999 产物字节一致 / 幂等步数不变 / 幂等核验结论不变 / 零参数三案 rc0 |
 
 **造材料覆盖**：C01 医学综述 8 候选（含 C01-8 五成员分组）、
 C03 社会学 12 候选（含 C03-12 六成员分组）、`w:highlight` 黄 / `w:shd` 黄底 /
@@ -193,6 +244,35 @@ case_id 正确、分组语义仍生效。
 6. **不变量测试调用 make_input 找不到文件**（测试构造错误）：
    该函数按 HERE 目录找 docx，而临时 docx 在 work 下。修：测试里直接构造 input.json。
 
+以下 7–12 是 **v2 用「官方实物探针」抓出的**（方法：`playground data pull`
+取官方公开集实物 → 按官方目录布局摆放 → 跑现有包 → 逐字段 diff）。
+**只跑包内自造材料的 selftest 57/57 全过，完全测不到这些。**
+
+7. **候选塌陷：8/8/12 变成 1/1/1（最致命）。**
+   v1 把「扫到任意 `C0X-N` 字样」当候选来源，且 `if not cands` 才走高亮兜底 ——
+   只要扫到 1 个编号就抑制兜底。官方 Word 不发内部标签，编号只在批注里
+   偶然出现一次（「C01-2 是本文核心定义，锁定不得改动」），
+   实测三案**各只识别出 1 个候选**。
+   修：基准集换成**黄色高亮段**（客观事实），编号只用于赋名；
+   新增 `highlight_candidate_uncovered` 覆盖核验，不许静默丢候选。
+8. **只处理第一个案例 → C02/C03 整份输出缺失。**
+   `load_case` 遍历到第一个 input.json 就 return。按题面「整份案例输出缺失时
+   该案例 R 按 0 分计」直接丢两案分。修：`load_cases` 发现全部案例，
+   逐案落 `<out>/CXX` + 聚合 result.json。
+9. **契约承诺零实现。** SKILL.md Step 0 写了 `cat common/task-instruction.txt`，
+   但 5 个脚本 1993 行 grep `common_task|common_output` **零命中**。
+   修：`find_contract()` 真读 + SHA-256 + `contract_constraints()` 提 13 条约束。
+10. **分组占中间序位产生重复 ID。** 分组声明 `C01-3` 却锚在第 4 段时，
+    第 3 段按序位又生成 `C01-3` → 重复 ID（题面：ID 重复 → 评审失败）。
+    修：官方分组编号**先占位**，序位冲突时顺延到下一空号并标
+    `candidate_ordinal_shifted`。这是新增测试 OP-B3 抓出来的。
+11. **契约缺失时约束误报 `False`。** 第一版实现在 blob 为空时返回 False，
+    让「没读到契约」看起来像「契约明确不要求」。
+    修：区分 `null`（没读到无法判断）与 `False`（读到了但没这句）；
+    依据在 input.json 的 `instruction` 的两项单独判定，不受 common 缺失影响。
+12. **`relative_to_input` 实测为 False。** 该句在 input.json 的 `instruction`
+    字段而非 common 正文。修：把 instruction 纳入判据来源，恢复 True。
+
 ### 仍会失败 / 有限制的情况（如实列出）
 
 - **二元对错不由程序给出**：这是遵守题面「不把字符串匹配当作语义保真结论」的
@@ -210,5 +290,14 @@ case_id 正确、分组语义仍生效。
 - **未在真实评测材料上跑过**：公开集只有 input.json 与 sha256，没有 Word 实物。
   自造材料按官方形态构造（分组映射、作者要求表、原生批注锁定、中英文），
   但与评测实际材料存在客观 gap。
-- 无 candidate_groups 且 Word 未写编号时按高亮顺序推断编号，
-  **编号本身仍需与官方清单核对**，脚本会显式标 `candidate_ids_inferred`。
+- 无 candidate_groups 且 Word 未写编号时按高亮序位生成编号，
+  **编号本身仍需与官方清单核对**，脚本会显式标 `candidate_ids_inferred`；
+  候选的**存在与位置**由高亮客观确定，不受编号推断影响。
+- **未做基础 Agent 对照运行，因此不声称任何增益数字。**
+  题面 V 维度要求同输入/模型/工具/预算的 A/B 配对，本包只提供可复跑的
+  设计证据与行为证据，不编造基准分数。
+- **官方 Word 实物仍未取到**：`playground data pull` 拿到的公开集只有
+  6 个文件（三案 input.json + common 两文件 + manifest），
+  `materials/*.docx` 不随包分发。v2 的官方形态实测是**用官方 input.json 字段与
+  common 原文逐字** + 按官方形态自造的 Word 跑的，与真实评测 Word 仍有 gap。
+- **契约缺失时约束记 `null` 而非 `False`**，评审需按「未读到无法判断」理解。
