@@ -172,4 +172,5 @@ result.json 必含（output_contract 优先，缺失时兜底）：case_id 原�
 
 - edition2026-12 v1：三器流水线+6 对账产物+纯标准库 pptx 构建/解析器+修订段硬口径（真实母版版式模板/起始 deck 母版保护/固定页数/完整源定位/技术核验≠科学质量）。
 - edition2026-12 v2：新增 export_render.py 导出渲染真实命令链（声明工具探测优先+降级预览如实标注），修复 v1「导出文字承诺」执行层断链；SKILL 新增 Step 0.5/Step 2.5；E7 全链路双路径实测 blocking=0。
+- edition2026-12 v3：对账三件套下沉三审计器（summary 自带 artifacts 绝对路径映射 + sources SHA256 + evidence 同源统计，空输入落 blocked 最小产物不虚报成功）；SKILL 新增「运行时第一步定位 Skill 包」段（$SKILL_DIR 绝对路径调用）与 result.json 组装规范附录；新增 SUBMISSION.md；判据与脚本流水线与 v2 逐字节一致（22 项 T/L/E 判据零改动）。
 - 维护：占位符类型/字号阶梯/等比容差随 workorder 口径扩展时须同步三器与 README；渲染工具候选随环境声明扩展时同步 probe_renderers；实测记录以可复算输出为准。

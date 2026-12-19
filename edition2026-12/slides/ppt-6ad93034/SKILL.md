@@ -9,6 +9,30 @@ description: |
 
 # Slide Gen & Editor — 学术 PPT 生成与编辑 Skill（可迭代、可回退）
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 1. 用途与适用范围
 
 学术页面的生成、内容编辑、图表插入与演示稿迭代。核心是"取舍与重排"：哪些结果单独占页、方法压到几条、图几先出现、一页几个要点。三标准：页内内容与源材料对得上；指定模板真实套用可查；整册版式与导出可复跑、可逐页核对。
@@ -55,11 +79,11 @@ description: |
 把工单四要素、编辑史与版本快照落成 `workorder.json` + `edit_history.csv` + `versions/`，运行：
 
 ```
-python3 scripts/edit_track_audit.py workorder.json --history edit_history.csv \
+python3 "$SKILL_DIR/scripts/edit_track_audit.py" workorder.json --history edit_history.csv \
     --versions versions/ --pptx presentation.pptx \
     --baseline starting-deck.pptx --template target-template.pptx \
     --pdf presentation.pdf --terms terms.json
-python3 scripts/reconcile.py counts.json
+python3 "$SKILL_DIR/scripts/reconcile.py" counts.json
 ```
 
 → `edit_audit.csv` / `edit_summary.json` / `counts.json` / `reconciliation.csv`。**存在 FAIL 即不得宣称可交付**（退出码 1）。
@@ -153,8 +177,8 @@ python3 scripts/reconcile.py counts.json
 
 | 脚本 | 用法 | 产物 |
 |---|---|---|
-| `edit_track_audit.py` | `python3 scripts/edit_track_audit.py workorder.json --history edit_history.csv --versions versions/ --pptx presentation.pptx [--baseline starting-deck.pptx] [--template target-template.pptx] [--pdf presentation.pdf] [--terms terms.json] [--min-font 14]` | `edit_audit.csv`、`edit_summary.json`、`counts.json` |
-| `reconcile.py` | `python3 scripts/reconcile.py counts.json` | `reconciliation.csv`（断言 检查数=PASS+WARN+FAIL、实测页数=工单页数、PDF页数=pptx页数） |
+| `edit_track_audit.py` | `python3 "$SKILL_DIR/scripts/edit_track_audit.py" workorder.json --history edit_history.csv --versions versions/ --pptx presentation.pptx [--baseline starting-deck.pptx] [--template target-template.pptx] [--pdf presentation.pdf] [--terms terms.json] [--min-font 14]` | `edit_audit.csv`、`edit_summary.json`、`counts.json` |
+| `reconcile.py` | `python3 "$SKILL_DIR/scripts/reconcile.py" counts.json` | `reconciliation.csv`（断言 检查数=PASS+WARN+FAIL、实测页数=工单页数、PDF页数=pptx页数） |
 
 `workorder.json` 与 `edit_history.csv` 列定义见脚本头部 docstring。审计脚本只读 OOXML（`zipfile`+`ElementTree`+`hashlib`），无第三方依赖；生成 pptx 用 python-pptx（评测环境预装）。有 FAIL 时退出码 1，输入缺失/行列错位退出码 2，修完重跑再交付。
 
@@ -172,6 +196,17 @@ python3 scripts/reconcile.py counts.json
  "export_check":{"fonts_substituted":[],"text_overflow":0,"images_cropped":0},
  "gaps":[],"uncertainty_notes":[],"changes":[]}
 ```
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
 
 ## 附：运行时硬性契约（评分相关，逐条执行，优先级最高）
 

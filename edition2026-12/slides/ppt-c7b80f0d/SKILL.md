@@ -10,6 +10,30 @@ description: |
 
 # Paper to Slides — 论文转学术 PPT Skill
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 1. 用途与适用范围
 
 完成"论文内容如何变成可讲、可核验、可编辑的学术 PPT"的转换。三标准：① 主线与论文贡献一致（不是按段落搬运）；② 每页内容可回溯论文位置；③ 成品在指定模板与软件版本中正常打开播放编辑，他人可复跑同一版式。
@@ -54,7 +78,7 @@ description: |
 把页级设计落成 `plan.json`，运行：
 
 ```
-python3 scripts/deck_audit.py plan.json --pptx deck.pptx --pdf deck.pdf \
+python3 "$SKILL_DIR/scripts/deck_audit.py" plan.json --pptx deck.pptx --pdf deck.pdf \
     --paper-figures Fig.1,Fig.2,Fig.3,Table1,Table2
 ```
 
@@ -142,8 +166,8 @@ python3 scripts/deck_audit.py plan.json --pptx deck.pptx --pdf deck.pdf \
 
 | 脚本 | 用法 | 产物 |
 |---|---|---|
-| `deck_audit.py` | `python3 scripts/deck_audit.py plan.json [--pptx deck.pptx] [--pdf deck.pdf] [--paper-figures Fig.1,…]` | `deck_audit.csv`、`deck_summary.json`、`counts.json` |
-| `reconcile.py` | `python3 scripts/reconcile.py counts.json` | `reconciliation.csv` |
+| `deck_audit.py` | `python3 "$SKILL_DIR/scripts/deck_audit.py" plan.json [--pptx deck.pptx] [--pdf deck.pdf] [--paper-figures Fig.1,…]` | `deck_audit.csv`、`deck_summary.json`、`counts.json` |
+| `reconcile.py` | `python3 "$SKILL_DIR/scripts/reconcile.py" counts.json` | `reconciliation.csv` |
 
 `plan.json` 结构见脚本头部 docstring。生成 pptx 用 python-pptx（评测环境预装）；审计脚本本身只读 OOXML，无第三方依赖。有 FAIL 时退出码 1，修完重跑再交付。
 
@@ -157,6 +181,17 @@ python3 scripts/deck_audit.py plan.json --pptx deck.pptx --pdf deck.pdf \
  "template_compliance":{"master_inherited":true,"theme_fonts":true,"placeholders_used":true,"violations":[]},
  "gaps":[],"uncertainty_notes":[],"changes":[]}
 ```
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
 
 ## 附：运行时硬性契约（评分相关，逐条执行，优先级最高）
 

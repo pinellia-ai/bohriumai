@@ -16,6 +16,21 @@ description: |
 
 # PPT Template Inheritance Layout Evidence Audit — 学术 PPT 模板与格式适配 Skill
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），**当前工作目录通常不是包目录**，
+直接写 `scripts/xxx.py` 相对路径会失败。先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律绝对路径调用**（包根与 scripts/ 下同名入口等价）：
+`python3 "$SKILL_DIR/scripts/<脚本名>.py"` ≡ `python3 "$SKILL_DIR/<脚本名>.py"`。本文档 `$SKILL_DIR` 均指包根。
+
 ## 0. 运行时硬性契约（评分相关，优先级最高，逐条执行）
 
 1. **Step 0 必做——读 output_contract**：打开 `/input/case.json`，找到 `output_contract` 字段。它定义 result.json 必须包含的全部字段。**原样保留字段名与嵌套结构，逐字段落实**；contract 缺失时按本文件 §5 结构输出并在 uncertainty_notes 登记。
@@ -55,7 +70,7 @@ description: |
 **v1 复盘教训（attempt 140286 = 68.0，低于同题 12 月公开最低 68.33）**：v1 只写「导出 PDF/PNG（真实渲染，记录参数）」文字承诺，**没有可执行命令、没有引用环境声明的 office-renderer / pdf-render-tool**，评测 Agent 无法完成导出 → E7 阻断（export_preview_absent）→ status=partial → 实际效果/可靠体验失分。
 
 ```bash
-python3 scripts/export_render.py --probe-only --out /app/work/
+python3 "$SKILL_DIR/scripts/export_render.py" --probe-only --out /app/work/
 # 产物 tool_probe.json：office_renderer（libreoffice/soffice）与 pdf_to_png（pdftoppm/gs/mutool）逐项探测
 ```
 
@@ -66,7 +81,7 @@ python3 scripts/export_render.py --probe-only --out /app/work/
 ### Step 1 继承链核验 — `scripts/template_inheritance_audit.py`（T1–T8）
 
 ```bash
-python3 scripts/template_inheritance_audit.py --pptx /app/output/deck.pptx \
+python3 "$SKILL_DIR/scripts/template_inheritance_audit.py" --pptx /app/output/deck.pptx \
   --template /input/target-template.pptx --map /app/work/inheritance_map.json \
   [--baseline /input/starting-deck.pptx] --out /app/output/
 ```
@@ -84,7 +99,7 @@ python3 scripts/template_inheritance_audit.py --pptx /app/output/deck.pptx \
 ### Step 2 版式约束审计 — `scripts/layout_constraint_audit.py`（L1–L8）
 
 ```bash
-python3 scripts/layout_constraint_audit.py --pptx /app/output/deck.pptx \
+python3 "$SKILL_DIR/scripts/layout_constraint_audit.py" --pptx /app/output/deck.pptx \
   --workorder /app/work/workorder.json --media-dir /app/work/media/ --out /app/output/
 ```
 
@@ -101,7 +116,7 @@ python3 scripts/layout_constraint_audit.py --pptx /app/output/deck.pptx \
 ### Step 2.5 导出渲染 — `scripts/export_render.py`（v2 新增，真实命令链非文字承诺）
 
 ```bash
-python3 scripts/export_render.py --pptx /app/output/deck.pptx --out /app/output/ --dpi 150
+python3 "$SKILL_DIR/scripts/export_render.py" --pptx /app/output/deck.pptx --out /app/output/ --dpi 150
 # 产物：deck.pdf、pages/page-N.png、export_log.json（renderer/params/degraded/逐工具成败）、tool_probe.json
 # 退出码：0=真实渲染成功；1=降级预览（degraded，须人工核验版式）；2=输入不可用
 ```
@@ -116,7 +131,7 @@ export_log.json 字段与 E7 判据一一对应：`params_recorded=true`（可�
 ### Step 3 证据与导出审计 — `scripts/evidence_export_audit.py`（E1–E8）
 
 ```bash
-python3 scripts/evidence_export_audit.py --pptx /app/output/deck.pptx \
+python3 "$SKILL_DIR/scripts/evidence_export_audit.py" --pptx /app/output/deck.pptx \
   --evidence /app/work/evidence_map.json --source /input/paper_source.json \
   --pdf /app/output/deck.pdf --png-dir /app/output/pages/ \
   --export-log /app/work/export_log.json --out /app/output/
@@ -240,3 +255,12 @@ python-pptx 不可用时的真实降级路径：`build_deck(path, spec)` 构建�
 - **降级预览不是真实渲染**：export_render.py 降级路径呈现真实文本（ASCII 点阵+CJK 占位框计数）与真实媒体字节，但版式/字体/颜色/几何未渲染；degraded=true 时不得声称导出渲染一致，须人工核验。真实渲染依赖环境声明的 office-renderer/pdf-render-tool，探测失败如实登记不装不猜。
 - make_pptx.py 构建最小合规 OOXML（降级路径）；复杂版式（SmartArt/动画/嵌入字体）须 python-pptx 或专业工具，降级产物不冒充全功能。
 - 演示数据为合成模拟论文+合成图，非正式案例材料；正式运行以 /input/ 实际文件为准。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+**v3 对账三件套已下沉三审计器脚本**：各器 summary（inheritance/layout/evidence_export_summary.json）
+自动含 `artifacts`（同目录产物绝对路径映射，排除 summary 自身）+ `sources`（输入与产物 SHA256）+
+`evidence`（pages/matched/blocking 等同源统计）；空输入自动落 blocked 最小产物（含三件套，不虚报成功）。
+agent 组装 result.json 时：① 顶层合并各器 summary 的 artifacts/sources/evidence；② status 与 evidence
+强一致（blocking 存在时不得 success）；③ 产物一律 `/app/output/` 绝对路径；④ 无 case.json 契约时按
+§5 结构输出全部字段。数字来自真实运行产物，禁止手填。
