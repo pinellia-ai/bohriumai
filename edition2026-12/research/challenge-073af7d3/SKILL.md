@@ -10,6 +10,30 @@ description: |
 
 # 研究前沿与趋势分析 — 证据审计版 Skill（p5 v1）
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 0. 运行契约（最高优先）
 
 1. **Step 0 必做**：读 `/input/case.json` 的 `output_contract`——result.json 的字段名与嵌套结构**逐字段原样落实**，一个不缺；`case_id` 从 case.json 原样读取，禁止自造。
@@ -54,7 +78,7 @@ description: |
 
 ### Step 3 年度统计与趋势主张复算（yearly.csv / yearly_by_basis.csv / inflections.csv / trend_audit.csv）
 ```
-python3 scripts/corpus_year_audit.py --corpus corpus.json --claims trend_claims.json \
+python3 "$SKILL_DIR/scripts/corpus_year_audit.py" --corpus corpus.json --claims trend_claims.json \
     --sources /input/<材料目录> --out /app/work
 ```
 - 每条趋势主张：direction ∈ rising/falling/flat/emerging，window 两端计数**必须能在 yearly 表复算**，方向必须由计数推出（emerging 要求起点为 0）。
@@ -63,7 +87,7 @@ python3 scripts/corpus_year_audit.py --corpus corpus.json --claims trend_claims.
 
 ### Step 4 主题归并与演化事件（topic_yearly.csv / evolution_audit.csv）
 ```
-python3 scripts/topic_evolution_audit.py --corpus corpus.json --topics topics.json \
+python3 "$SKILL_DIR/scripts/topic_evolution_audit.py" --corpus corpus.json --topics topics.json \
     --reps representatives.json --sources /input/<材料目录> --out /app/work
 ```
 - canonical 主题表 + aliases 归并；别名冲突（一词映射两主题）→ 阻断。
@@ -82,7 +106,7 @@ python3 scripts/topic_evolution_audit.py --corpus corpus.json --topics topics.js
 
 ### Step 6 研究空白 + 有界提案（gap_audit.csv / gap_exclusions.csv / proposal_audit.csv）
 ```
-python3 scripts/gap_protocol_audit.py --corpus corpus.json --gaps gaps.json \
+python3 "$SKILL_DIR/scripts/gap_protocol_audit.py" --corpus corpus.json --gaps gaps.json \
     --protocol protocol.json --proposals proposals.json --out /app/work
 ```
 空白三型各有硬判据：
@@ -191,5 +215,21 @@ result.json 顶层必须包含 case.json `output_contract` 的**全部字段**�
 - `scripts/gap_protocol_audit.py` — 前瞻协议冻结/筛选日志/空白排除证据链/有界提案
 
 退出码统一：0 全过 / 1 有阻断或空输入 / 2 输入不可用 / 3 能力不可用。
-确定性：全部集合遍历 sorted()、schema 槽位有序元组；PYTHONHASHSEED 1 vs 999 实测 20 产物字节一致。
+确定性：全部集合遍历 sorted()、schema 槽位有序元组；PYTHONHASHSEED 1 vs 999 实测全部产物字节一致。
 用法与输出以脚本头部 docstring 为准；产物写入 --out 目录后移入 /app/output/。
+本地实测（scripts/make_demo.py 一键复现，RAG 2019-2024 演示语料，9 来源/10 记录）：
+正例三器全 PASS（corpus 2 claims 7 checks blocking=0 recovery=1 口径敏感性登记 /
+topic 6 主题 4 事件 3 阶段 5 代表作 blocking=0 / gap 2 空白 1 提案 10 筛选 blocking=0）；
+坏例三组全检出（corpus blocking=5 / topic blocking=7 / gap blocking=6 组 FAIL），
+空输入退 1、坏 JSON 退 2。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。

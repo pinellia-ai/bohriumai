@@ -11,6 +11,30 @@ description: |
 
 # Topic Selection Evaluator — 科研选题与创新性评估 Skill
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 1. 用途与适用范围
 
 立项/投稿/申报前的四连问：① 问题怎么表述才可检验；② 别人做到哪；③ 我的增量在哪；④ 现有条件能不能做成。四面互证——任何一面含糊即指出并给补强建议。
@@ -58,7 +82,7 @@ description: |
 ### Step 2 前瞻性筛选协议 + 证据回链（真实执行）
 
 ```
-python3 scripts/screening_audit.py records.csv --corpus corpus/ \
+python3 "$SKILL_DIR/scripts/screening_audit.py" records.csv --corpus corpus/ \
     --protocol protocol.json --out /app/output/
 ```
 
@@ -93,7 +117,7 @@ python3 scripts/screening_audit.py records.csv --corpus corpus/ \
 ### Step 4 创新点逐维划界（真实执行，本题核心）
 
 ```
-python3 scripts/novelty_boundary.py claims.csv neighbors.csv --out /app/output/
+python3 "$SKILL_DIR/scripts/novelty_boundary.py" claims.csv neighbors.csv --out /app/output/
 ```
 
 每条创新陈述 × 每个最近邻 × 五维（`object / method / data / metric / condition`）生成覆盖矩阵，每格 `covered / different / unknown` **并附判据**（归一相同 / jaccard 值 / 包含关系）。
@@ -121,7 +145,7 @@ python3 scripts/novelty_boundary.py claims.csv neighbors.csv --out /app/output/
 ### Step 5 可行性前提三态核查（真实执行）
 
 ```
-python3 scripts/feasibility_premise.py premises.csv --out /app/output/ [--have have.json]
+python3 "$SKILL_DIR/scripts/feasibility_premise.py" premises.csv --out /app/output/ [--have have.json]
 ```
 
 七类前提（`data / compute / equipment / time / personnel / method / ethics`）逐条核查，**每个前提必须是三态之一**：
@@ -154,7 +178,7 @@ python3 scripts/feasibility_premise.py premises.csv --out /app/output/ [--have h
 ### Step 7 对账与综合裁定
 
 ```
-python3 scripts/reconcile.py /app/output/counts.json --out /app/output/
+python3 "$SKILL_DIR/scripts/reconcile.py" /app/output/counts.json --out /app/output/
 ```
 
 三个脚本各自产出 `counts.json`（建议分别放 `screening/` `novelty/` `feasibility/` 子目录后逐个对账）。断言全 PASS 才允许 `status=success`。
@@ -254,12 +278,31 @@ python3 scripts/reconcile.py /app/output/counts.json --out /app/output/
 
 | 脚本 | 用法 | 退出码 |
 |---|---|---|
-| `scripts/screening_audit.py` | `python3 scripts/screening_audit.py records.csv --corpus corpus/ [--protocol protocol.json] [--min-quote 12] [--out DIR]` | 0 通过 / 1 有 FAIL 或协议问题 / 2 缺列或空语料 |
-| `scripts/novelty_boundary.py` | `python3 scripts/novelty_boundary.py claims.csv neighbors.csv [--min-diff 2] [--out DIR]` | 0 通过 / 1 越界分级或最近邻不当 / 2 输入不可用 |
-| `scripts/feasibility_premise.py` | `python3 scripts/feasibility_premise.py premises.csv [--have have.json] [--out DIR]` | 0 通过 / 1 无来源或无缓解硬缺口 / 2 输入不可用 |
-| `scripts/reconcile.py` | `python3 scripts/reconcile.py counts.json [--out DIR]` | 0 全 PASS / 1 有 FAIL / 2 无可核项 |
+| `scripts/screening_audit.py` | `python3 "$SKILL_DIR/scripts/screening_audit.py" records.csv --corpus corpus/ [--protocol protocol.json] [--min-quote 12] [--out DIR]` | 0 通过 / 1 有 FAIL 或协议问题 / 2 缺列或空语料 |
+| `scripts/novelty_boundary.py` | `python3 "$SKILL_DIR/scripts/novelty_boundary.py" claims.csv neighbors.csv [--min-diff 2] [--out DIR]` | 0 通过 / 1 越界分级或最近邻不当 / 2 输入不可用 |
+| `scripts/feasibility_premise.py` | `python3 "$SKILL_DIR/scripts/feasibility_premise.py" premises.csv [--have have.json] [--out DIR]` | 0 通过 / 1 无来源或无缓解硬缺口 / 2 输入不可用 |
+| `scripts/reconcile.py` | `python3 "$SKILL_DIR/scripts/reconcile.py" counts.json [--out DIR]` | 0 全 PASS / 1 有 FAIL / 2 无可核项 |
 
 全部脚本仅依赖 Python 标准库，无第三方安装需求。输入 CSV 列定义见 README.md。
+
+本地实测（scripts/make_demo.py 一键复现，低资源语言蒸馏压缩 RAG 演示选题，
+9 来源/10 记录/2 最近邻/6 前提/2 主张）：正例 screening ALL PASS（exact=10，
+reconcile 7 checks 全 PASS）+ feasibility **conditional**（3 assumed，风险登记 2 high）
++ novelty ALL PASS（application_transfer + novel_candidate）；坏例三发全检出
+（screening 5 FAIL+协议 1 issue / feasibility hold+4 FAIL / novelty 4 FAIL），
+空/坏输入退 2，reconcile 可核项全 PASS；跨哈希种子 PYTHONHASHSEED=1 vs 999
+全部产物 SHA256 一致。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
 
 ## 附：运行时硬性契约（评分相关，逐条执行，优先级最高）
 

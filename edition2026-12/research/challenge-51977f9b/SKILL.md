@@ -10,6 +10,30 @@ description: |
 
 # Systematic Review Protocol-PRISMA-Quality Audit — 系统性文献综述（第5期改造版）
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 0. 运行时硬性契约（评分相关，优先级最高，逐条执行）
 
 1. **Step 0 必做——读 output_contract**：打开 `/input/case.json`，找到 `output_contract` 字段。
@@ -56,7 +80,7 @@ description: |
   （防退化成一个关键词串）。
 - 纳排条款化（id/kind∈inclusion|exclusion/rule）；criteria_version+frozen_before_screening；
   中途变更须 from/to_version+rejudged_records+reason；筛选引用标准号须真实存在。
-- `python3 scripts/search_protocol_audit.py --case case.json --review review.json --out work/`
+- `python3 "$SKILL_DIR/scripts/search_protocol_audit.py" --case case.json --review review.json --out work/`
 
 ### Step 2 两轮筛选 + PRISMA 计数对账
 - 题录轮（标题/摘要）+全文轮（对题录纳入者读全文）；逐条 decision/criteria/reason/judged_by。
@@ -64,7 +88,7 @@ description: |
   fulltext_in→included；reported≠recount 检出；全文轮纳入+排除=题录轮纳入（守恒）。
 - 排除须标准号+理由；全文纳入须 basis_loc 锚定原文；全文缺失须 degraded_reason 降级声明；
   题录纳入者须进全文轮（漏轮检出）；included_set 与全文轮 included 重算一致。
-- `python3 scripts/screening_prisma_audit.py --case ... --review ... --out work/`
+- `python3 "$SKILL_DIR/scripts/screening_prisma_audit.py" --case ... --review ... --out work/`
 
 ### Step 3 质量评价 + 证据综合
 - 质量评价覆盖纳入集（不漏评/不评非纳入）；五维（design/sample/control/statistics/bias）
@@ -76,7 +100,7 @@ description: |
 - **空白由纳入集边界推导**（"纳入研究均未覆盖 X"），不把"没检索到"当空白；
   bounded_proposal+constraints（有界提案）。
 - 复跑要素：corpus_digest（输入身份锁定）+protocol_version+steps。
-- `python3 scripts/quality_synthesis_audit.py --case ... --review ... --out work/`
+- `python3 "$SKILL_DIR/scripts/quality_synthesis_audit.py" --case ... --review ... --out work/`
 
 ### Step 4 汇总输出
 - 三器 summary 全 blocking=0 才声称 success；有阻断如实 partial 并登记 gaps。
@@ -166,3 +190,14 @@ description: |
   且 conflict_sides=[]——conflict 须双方证据而 undetermined 是证据不足，语义互斥；
   HFpEF 在纳入集边界外无双方证据，改 verdict=partial（判据有效**修数据不放宽**）。
   经验：**verdict=conflict 与 layer=undetermined 互斥，冲突须有双方证据，边界外人群标 partial/undetermined**。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
