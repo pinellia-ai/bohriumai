@@ -11,6 +11,30 @@ description: |
 
 # Citation-Fact-Numeric-Finding Audit — 引用与事实核验（第5期改造版）
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 0. 运行时硬性契约（评分相关，优先级最高，逐条执行）
 
 1. **Step 0 必做——读 output_contract**：打开 `/input/case.json`，找到 `output_contract` 字段。
@@ -57,7 +81,7 @@ description: |
 - 逐条判定 fully_supported/partially_supported/not_supported/unverifiable：
   证据=被引内容原文短句逐字（S5）；**因果论断但引文无因果⇒causal_overclaim；
   全称论断但引文无全称范围⇒scope_overclaim**（S6）；被引内容不在材料内⇒unverifiable+missing_reason（S5）。
-- `python3 scripts/citation_support_audit.py --case case.json --review review.json --out work/`
+- `python3 "$SKILL_DIR/scripts/citation_support_audit.py" --case case.json --review review.json --out work/`
 
 ### Step 2 数值与统计一致性
 - 指标锚提取：数字前回溯找真实名词（跳过功能词 was/reached/after）；
@@ -65,7 +89,7 @@ description: |
 - 同指标**同量纲分桶**（% 只与 % 比，裸数字只与裸数字比）跨角色对照；
   冲突须登记 numeric_audit（漏登检出 N2）；loc_pair 双方+detail 数值双方+severity（N3）。
 - 样本量 n= 跨位置一致（N4）；p 值与显著/不显著词面同向（N5）。
-- `python3 scripts/numeric_consistency_audit.py --case ... --review ... --out work/`
+- `python3 "$SKILL_DIR/scripts/numeric_consistency_audit.py" --case ... --review ... --out work/`
 
 ### Step 3 typed findings 分级 + 四件套交付
 - 六类分型：fact_verification/citation_support/method_design/statistical_reporting/argument_chain/academic_norms。
@@ -74,7 +98,7 @@ description: |
 - confirmed 须 evidence_quote 逐字命中原文且落到定位段（F2）；needs_review 须 review_reason（F4）；
   unverifiable 须 missing_reason；critical/major 须 suggestion（F6）。
 - 四件套存在性核验（--deliverables-dir）；评分表正确性/完整性/可复现性三列∈[0,1]+checked_by 签注（F8）。
-- `python3 scripts/finding_severity_audit.py --case ... --review ... --out work/ --deliverables-dir output/`
+- `python3 "$SKILL_DIR/scripts/finding_severity_audit.py" --case ... --review ... --out work/ --deliverables-dir output/`
 
 ### Step 4 汇总输出
 - 三器 summary 全 blocking=0 才声称 success；有阻断如实 partial 并登记 gaps。
@@ -152,8 +176,24 @@ description: |
   四件套 run_log+raw_outputs 缺失/评分未签注/评分 1.5 超范围）。
 - 空输入×3 退 1；NaN JSON 退 2；缺失文件退 2。
 - 跨哈希种子 PYTHONHASHSEED=1 vs 999：**6 产物 SHA256 完全一致**。
+- v2 复现验证（scripts/make_demo.py 生成演示材料）：三器正例全 rc=0（引用 pass=4 blocking=0 /
+  数值 blocking=0 / 发现 pass=3 blocking=0）；坏例计数谎报与过度推断判 fully 均 rc=1 检出。
+  **实测驱动修复 1 处**：孤儿对账口径分裂（cited_in_text 存 "[n]" 带 vs ref_ids 存裸 "n"，
+  差集恒全量误判孤儿）→ 统一裸编号口径 + S4/S5 兼容 "[3]"/"3" 两种 ref 写法，正例 blocking 7→0。
+  经验：**集合差集对账两侧必须同一表示域**；演示复现命令见 SUBMISSION「好效果」。
 - 实测驱动修复 3 处（数值锚提取）：①编号锚 Table 1/Fig. 2 被当测量指标→METRIC_STOP 排除；
   ②功能词 was/reached/after 错挂指标锚→回溯跳过功能词找真实名词+量纲分桶（% 只与 % 比）；
   ③倍率 1 C 的锚错挂前句 cycles 致 1 vs 150 误报→单位/倍率后置锚（unit:c）；
   引用编号 [3]/[9] 内数字整体跳过。经验：**数值对账的指标锚须排除编号/功能词/单位倍率，
   且同量纲分桶比较，否则跨句错挂必然误报**。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。

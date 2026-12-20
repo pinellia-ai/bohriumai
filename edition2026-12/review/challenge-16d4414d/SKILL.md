@@ -8,6 +8,30 @@ description: |
 
 # Argument & Logic Reviewer — 论文逻辑与论证审查 Skill
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 1. 用途与适用范围
 
 通顺≠成立。六类断裂检测：① 结论强度超出数据；② 引用不支持所引句；③ 方法回答不了研究问题；④ 统计口径与结论方向相反；⑤ 引言承诺在结果未交付；⑥ 相关表述成因果。逐条定位到段/句。
@@ -34,7 +58,7 @@ description: |
 把 Step 1/2 的抽取结果落成 `claims.csv` + `evidence.csv` + `sections.json`，运行：
 
 ```
-python3 scripts/claim_evidence_audit.py claims.csv --sections sections.json --primary C1,C2
+python3 "$SKILL_DIR/scripts/claim_evidence_audit.py" claims.csv --sections sections.json --primary C1,C2
 ```
 
 → `claim_audit.csv` / `consistency.csv` / `audit_summary.json` / `counts.json`。
@@ -114,10 +138,21 @@ python3 scripts/claim_evidence_audit.py claims.csv --sections sections.json --pr
 
 | 脚本 | 用法 | 产物 |
 |---|---|---|
-| `claim_evidence_audit.py` | `python3 scripts/claim_evidence_audit.py claims.csv [--evidence evidence.csv] [--sections sections.json] [--primary C1,C2]` | `claim_audit.csv`、`consistency.csv`、`audit_summary.json`、`counts.json` |
-| `reconcile.py` | `python3 scripts/reconcile.py counts.json` | `reconciliation.csv` |
+| `claim_evidence_audit.py` | `python3 "$SKILL_DIR/scripts/claim_evidence_audit.py" claims.csv [--evidence evidence.csv] [--sections sections.json] [--primary C1,C2]` | `claim_audit.csv`、`consistency.csv`、`audit_summary.json`、`counts.json` |
+| `reconcile.py` | `python3 "$SKILL_DIR/scripts/reconcile.py" counts.json` | `reconciliation.csv` |
 
 输入列见脚本头部 docstring。存在 critical 时退出码 1，须在结果中显式登记而非隐去。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
 
 ## 附：运行时硬性契约（评分相关，逐条执行，优先级最高）
 
@@ -128,3 +163,16 @@ python3 scripts/claim_evidence_audit.py claims.csv --sections sections.json --pr
 5. **尽早落盘**：先写最小可用 result.json 再增强；中断时已落盘内容诚实合法（status=partial）。
 6. **可追溯**：每条结果/判定保留来源定位（文件/记录/原文短句）。
 7. **交付物自检**：SKILL.md + README.md 一致，不一致以本节契约为准。
+
+## 8. 本地实测记录（自造演示数据，非正式案例答案）
+
+演示：睡眠剥夺与记忆论文（5 主张 4 证据），`scripts/make_demo.py` 生成 claims.csv/evidence.csv/sections.json。
+
+- **正例 C1**（因果主张 + 本文 RCT 证据 E1;E2，--primary 指定）→ clean；
+  **正例 C4**（引用他人观点 correlational）→ clean（cited_view 不误判）。
+- **坏例全检出**：C2 "proves...in all populations" 仅观察研究证据 → overclaim+citation_mismatch；
+  C3 假设句因果强度 → hypothesis_as_fact；C5 无证据全称断言 → unsupported。合计 clean=2 major=3。
+- **一致性比对**：承诺缺口（dose-response 未交付）FAIL + 摘要-正文强度不一致 FAIL + 图表 WARN/PASS。
+- reconcile ALL PASS（主张数 = 严重度计数 + clean 闭合）。
+- **实测驱动修正**：evidence_ids 按分号切分（逗号整串不命中）；evidence.kind 须在五值枚举内
+  （design 才承载 random/controlled 细节）；主结论须 --primary 显式指定，严重度分级不猜主结论。

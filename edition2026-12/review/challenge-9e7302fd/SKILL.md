@@ -8,6 +8,30 @@ description: |
 
 # Methods & Stats Reviewer — 研究方法与统计审查 Skill
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 1. 用途与适用范围
 
 五维审查单：研究设计（设计能否回答研究问题）、变量定义（操作性定义明确）、统计方法（检验选择与假设匹配）、样本量（依据/功效）、结果报告（量齐备：效应量/CI/精确 p）。
@@ -39,7 +63,7 @@ description: |
 把稿件报告的统计量落成 `reports.csv`（`item_id,locator,test,n1,n2,mean1,mean2,sd1,sd2,stat,df,p_reported,ci_low,ci_high,effect_reported,effect_type,comparisons,alpha`）与设计信息 `design.json`，运行：
 
 ```
-python3 scripts/stats_recheck.py reports.csv --design design.json
+python3 "$SKILL_DIR/scripts/stats_recheck.py" reports.csv --design design.json
 ```
 
 → `recheck.csv` / `design_audit.csv` / `stats_summary.json` / `counts.json`。
@@ -111,14 +135,38 @@ python3 scripts/stats_recheck.py reports.csv --design design.json
 
 预算 64 请求 / 900 秒 / 16384 token。**所有统计复算由脚本执行**（`scripts/` 已捆绑，纯标准库精确 t 分布），绝不手算或凭印象判断显著性；模型请求只用于从稿件抽取统计量、判定设计类型与撰写修改建议。输出按 severity 排序，数值不自洽类优先落盘。
 
+## 8. 本地实测记录（自造演示数据，非正式案例答案）
+
+演示：两组比较 t 检验（n=30/28，mean 45.2/41.8，sd 6.3/6.9），`scripts/make_demo.py` 生成
+reports.csv（正例 m1 + 坏例 m2）与 design.json，产物落当前目录。
+
+- **正例 m1**（报告值=真算值，Welch 口径 t=1.95539/df=54.6/p=0.05566329/CI[-0.0852,6.8852]）：
+  V1-V6 **6/6 PASS** + design_audit 3/3 PASS。
+- **坏例 m2**（t 报 2.94 vs 真值 1.96；p 报 0.004 vs 复算 0.0548）：V1/V3/V4/V6 **四项 FAIL 全检出**
+  ——p 量级失真 13.7 倍（方向一致也 FAIL）、CI 半宽错位、多重比较 k=3 未声明校正（给 Bonferroni α/3=0.0167）。
+- **实测驱动修正**：正例构造时 t 用 Welch 而 df 报 pooled 的 56 → V2 FAIL；
+  round-trip 复算必须与脚本口径选择（最近距离自动识别）一致。
+- 检查数对账：PASS+WARN+FAIL+SKIPPED=总检查数（reconcile.py 断言）。
+
 ## 附：捆绑脚本（scripts/，UTF-8 Python3 标准库，真实可运行）
 
 | 脚本 | 用法 | 产物 |
 |---|---|---|
-| `stats_recheck.py` | `python3 scripts/stats_recheck.py reports.csv [--design design.json]` | `recheck.csv`、`design_audit.csv`、`stats_summary.json`、`counts.json` |
-| `reconcile.py` | `python3 scripts/reconcile.py counts.json` | `reconciliation.csv` |
+| `stats_recheck.py` | `python3 "$SKILL_DIR/scripts/stats_recheck.py" reports.csv [--design design.json]` | `recheck.csv`、`design_audit.csv`、`stats_summary.json`、`counts.json` |
+| `reconcile.py` | `python3 "$SKILL_DIR/scripts/reconcile.py" counts.json` | `reconciliation.csv` |
 
 `design.json` 字段：`planned_n / actual_n / dropout / dropout_handling / power_basis / data_structure / paired / repeated_measures / repeated_method / test_used / multiple_comparison_correction`。存在 FAIL 时退出码 1。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
 
 ## 附：运行时硬性契约（评分相关，逐条执行，优先级最高）
 

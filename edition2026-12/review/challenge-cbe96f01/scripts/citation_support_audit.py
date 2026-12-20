@@ -95,11 +95,12 @@ def main():
     cited_in_text = set()
     for m in marks:
         for n in re.findall(r'\d+', m):
-            cited_in_text.add(f'[{n}]')
-    orphans = sorted(cited_in_text - ref_ids)
-    unreferenced = sorted(ref_ids - cited_in_text)
+            cited_in_text.add(n)  # 裸编号口径，与 ref_ids 一致
+    orphans = sorted(cited_in_text - ref_ids)          # 正文引了表中无（裸编号）
+    orphan_shells = sorted(f'[{n}]' for n in orphans)  # 展示用带壳
+    unreferenced = sorted(ref_ids - cited_in_text)     # 表中列了正文未引
     if orphans and inventory.get('orphans') != len(orphans):
-        issues.append(f'orphan_count_mismatch:reported={inventory.get("orphans")},recount={len(orphans)}:{orphans}')
+        issues.append(f'orphan_count_mismatch:reported={inventory.get("orphans")},recount={len(orphans)}:{orphan_shells}')
     if unreferenced and inventory.get('unreferenced') != len(unreferenced):
         issues.append(f'unreferenced_count_mismatch:reported={inventory.get("unreferenced")},recount={len(unreferenced)}')
 
@@ -118,6 +119,7 @@ def main():
         claim = str(v.get('claim', ''))
         quote = str(v.get('evidence_quote', ''))
         ref = str(v.get('ref', ''))
+        ref_bare = re.sub(r'\[|\]', '', ref).strip()  # "[3]" → "3"（两种写法都接受）
         # S3 定位可复算：loc 指向的段落原文须真实含 claim 关键内容
         loc = v.get('loc') or {}
         pn = loc.get('paragraph')
@@ -135,14 +137,14 @@ def main():
             if cw and len(cw - sw) / len(cw) > 0.5:
                 vissues.append('claim_not_anchored_in_loc（论断须落到定位段原文）')
         # S4 引用匹配：ref 须在参考文献表（孤儿须显式登记）
-        if ref and ref not in ref_ids and ref not in orphans:
+        if ref_bare and ref_bare not in ref_ids and ref_bare not in orphans:
             vissues.append(f'ref_unknown:{ref}')
         # S5 逐字证据：非 unverifiable 须有 quote 且逐字命中被引内容
         if verdict != 'unverifiable':
             if not quote.strip():
                 vissues.append('evidence_quote_empty')
             else:
-                ct = cited_texts.get(ref, '')
+                ct = cited_texts.get(ref_bare, '') or cited_texts.get(ref, '')
                 if not ct:
                     vissues.append(f'cited_text_missing:{ref}（被引内容不在材料内应判 unverifiable）')
                 elif norm_ws(quote) not in norm_ws(ct):
