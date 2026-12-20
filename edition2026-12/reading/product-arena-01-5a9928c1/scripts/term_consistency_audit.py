@@ -36,6 +36,16 @@ def write_csv(path, header, rows):
         w.writerows(rows)
 
 
+
+def _sha256(p):
+    import hashlib
+    h = hashlib.sha256()
+    with open(p, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--case', required=True)
@@ -184,6 +194,23 @@ def main():
         'violations': n_occ - n_ok, 'roles_covered': roles_hit,
         'blocking': len(issues), 'issues': issues, 'recovery': recovery,
     }
+    # 对账三件套：产物绝对路径 + sources 哈希（排除 result.json 自身）+ evidence 同源统计
+    _mine = {'term_audit.csv': os.path.join(args.out, 'term_audit.csv'),
+             'term_summary.json': os.path.join(args.out, 'term_summary.json')}
+    summary['artifacts'] = {k: os.path.abspath(v) for k, v in sorted(_mine.items())
+                            if os.path.isfile(v)}
+    summary['sources'] = {'artifacts': {k: _sha256(v)
+                                        for k, v in sorted(summary['artifacts'].items())
+                                        if os.path.isfile(v)},
+                          'inputs': {'case.json': _sha256(args.case),
+                                     'translation.json': _sha256(args.translation)}}
+    summary['evidence'] = {'terms': len(terms), 'occurrences': n_occ,
+                           'consistent': n_ok,
+                           'consistency_ratio': (round(n_ok / n_occ, 4) if n_occ else None),
+                           'violations': n_occ - n_ok,
+                           'roles_covered': roles_hit,
+                           'recovery_count': len(recovery),
+                           'blocking': len(issues)}
     with open(os.path.join(args.out, 'term_summary.json'), 'w', encoding='utf-8') as fh:
         json.dump(summary, fh, ensure_ascii=False, indent=1, sort_keys=True)
     print(f'term_consistency_audit: terms={len(terms)} occurrences={n_occ} '

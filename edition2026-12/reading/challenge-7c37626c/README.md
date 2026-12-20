@@ -26,6 +26,7 @@
 | 文件 | 作用 |
 |---|---|
 | `SKILL.md` | 运行契约 + 输入口径 + 四问对策表 + 5 步流水线 + 10 条数字门槛 + 12 行异常表 + 11 项自查 |
+| `SUBMISSION.md` | 提交说明：好任务/好作品/好效果三块（题面第 4 节要求） |
 | `scripts/mathml_structure_audit.py` | MathML 特征提取（mfrac/msup/msub/msubsup/根式/围栏 + mi/mn/mo token）/LaTeX 结构对照/数字丢项添项拦截/括号配对/来源 ID 覆盖/C02 缺失分支，4 断言 |
 | `scripts/variable_provenance_audit.py` | 定义来源三态 original/contextual/common_sense/quote 逐字回核/符号覆盖（下标不拆散）/单位范围缺失注明/多义并列，4 断言 |
 | `scripts/numeric_verify.py` | AST 白名单安全求值（纯标准库无 sympy）/SI 量纲代数（7 基本量纲幂次）/自报 vs 复算对照/数量级 5% 阈值/推导步骤假设与依赖审计，5 断言 |

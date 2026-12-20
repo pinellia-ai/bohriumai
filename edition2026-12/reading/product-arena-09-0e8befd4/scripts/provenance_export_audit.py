@@ -54,6 +54,15 @@ META_CONTENT_FIELDS = ('authors', 'year', 'doi')
 SNAKE = re.compile(r'^[a-z][a-z0-9_]*$')
 
 
+def _sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def norm_ws(s):
     return re.sub(r'\s+', ' ', str(s)).strip()
 
@@ -92,7 +101,11 @@ def main():
     pubs = data.get('nanopubs', [])
     if not pubs:
         print('EMPTY_INPUT: nanopubs 为空，不得声称 ALL PASS')
-        json.dump({'status': 'empty_input', 'nanopubs': 0},
+        json.dump({'status': 'empty_input', 'nanopubs': 0,
+                   'artifacts': {}, 'sources': {
+                       'input_nanopubs_sha256': _sha256(args.nanopubs) if os.path.isfile(args.nanopubs) else None},
+                   'evidence': {'nanopubs': 0, 'pass': 0, 'fail': 0, 'papers': 0,
+                                'blocking_n': 1, 'recovery_n': 0}},
                   open(os.path.join(outdir, 'provenance_summary.json'), 'w'),
                   ensure_ascii=False, indent=2)
         sys.exit(1)
@@ -214,6 +227,25 @@ def main():
                'papers': len(paper_meta), 'blocking': blocking,
                'recovery': len(recovery),
                'status_hint': 'success' if blocking == 0 else 'partial'}
+    # 对账三件套：产物哈希 + 输入哈希 + 同源证据摘要（供评测独立复核，不采信自报结论）
+    _prods = {}
+    for _name in sorted(os.listdir(outdir)):
+        _fp = os.path.join(outdir, _name)
+        if _name != 'provenance_summary.json' and os.path.isfile(_fp):
+            _prods[_name] = os.path.abspath(_fp)
+    summary['artifacts'] = _prods
+    summary['sources'] = {
+        'artifacts': {k: _sha256(v) for k, v in sorted(_prods.items())},
+        'input_nanopubs_sha256': _sha256(args.nanopubs) if os.path.isfile(args.nanopubs) else None,
+    }
+    summary['evidence'] = {
+        'nanopubs': len(rows), 'pass': n_pass, 'fail': len(rows) - n_pass,
+        'papers': len(paper_meta),
+        'layers_declared': len(LAYERS),
+        'readability_checks': len(read_rows),
+        'readability_ok': sum(1 for r in read_rows if r[1] == 'OK'),
+        'recovery_n': len(recovery), 'blocking_n': blocking,
+    }
     json.dump(summary, open(os.path.join(outdir, 'provenance_summary.json'), 'w'),
               ensure_ascii=False, indent=2)
     json.dump(recovery, open(os.path.join(outdir, 'version_recovery.json'), 'w'),

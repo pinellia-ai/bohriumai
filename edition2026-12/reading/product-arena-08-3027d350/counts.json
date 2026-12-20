@@ -1,0 +1,29 @@
+{
+  "blocks_total": 4,
+  "merged_lines": 4,
+  "presplit_noise": 0,
+  "kept": 4,
+  "removed": 0,
+  "assertions": [
+    {
+      "name": "blocks_total = kept + removed",
+      "lhs": 4,
+      "rhs": 4
+    },
+    {
+      "name": "blocks_total = merged_lines + presplit_noise",
+      "lhs": 4,
+      "rhs": 4
+    },
+    {
+      "name": "paragraph_numbering_contiguous",
+      "lhs": 1,
+      "rhs": 1
+    },
+    {
+      "name": "chars_extracted = sum(paragraph.char_count)",
+      "lhs": 255,
+      "rhs": 255
+    }
+  ]
+}

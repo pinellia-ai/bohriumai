@@ -25,6 +25,15 @@ NUM_RE = re.compile(r'-?\d+(?:\.\d+)?')
 UNREPORTED = ('未报告', 'not_reported', 'nr', 'n/a', 'unreported')
 
 
+def _sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def strict_load(path):
     def bad_constant(x):
         raise ValueError(f'non_finite_constant:{x}')
@@ -69,7 +78,18 @@ def main():
     cells = mx.get('cells') or []
     fields = schema.get('fields') or []
     if not documents or not cells:
-        print('EMPTY_INPUT: 语料或矩阵为空，无逐格回链对象')
+        print('EMPTY_INPUT: 须落最小产物（blocked + EMPTY_INPUT + 输入哈希 + 零值 evidence），不虚报成功')
+        empty_summary = {'status': 'blocked',
+                         'blocking_issues': ['EMPTY_INPUT:no_audit_objects'],
+                         'recovery_notes': [], 'artifacts': {},
+                         'sources': {},
+                         'evidence': {'cells_checked': 0, 'cells_matched': 0, 'unreported_registered': 0, 'fields_in_schema': 0, 'blocking_n': 1, 'recovery_n': 0}}
+        _hash_map = {a: (_sha256(getattr(args, a)) if getattr(args, a) and os.path.isfile(getattr(args, a)) else None)
+                     for a in ['workorder', 'corpus', 'schema', 'matrix']}
+        empty_summary['sources'] = {
+            ('input_%s_sha256' % k): v for k, v in sorted(_hash_map.items())}
+        with open(os.path.join(args.out, 'matrix_provenance_summary.json'), 'w', encoding='utf-8') as fh:
+            json.dump(empty_summary, fh, ensure_ascii=False, indent=1, sort_keys=True)
         return 1
 
     issues = []
@@ -200,6 +220,27 @@ def main():
         'fields_in_schema': len(fields),
         'blocking_issues': sorted(issues), 'recovery_notes': sorted(recovery),
         'status': 'pass' if not issues else 'blocked',
+    }
+    # 对账三件套：产物哈希 + 输入哈希 + 同源证据摘要（供评测独立复核，不采信自报结论）
+    _prods = {}
+    for _name in sorted(os.listdir(args.out)):
+        _fp = os.path.join(args.out, _name)
+        if _name != 'matrix_provenance_summary.json' and os.path.isfile(_fp):
+            _prods[_name] = os.path.abspath(_fp)
+    summary['artifacts'] = _prods
+    summary['sources'] = {
+        'artifacts': {k: _sha256(v) for k, v in sorted(_prods.items())},
+        **{('input_%s_sha256' % os.path.splitext(os.path.basename(a))[0]):
+           (_sha256(a) if a and os.path.isfile(a) else None)
+           for a in (args.workorder, args.corpus, args.schema, args.matrix)},
+    }
+    summary['evidence'] = {
+        'cells_checked': len(rec_rows), 'cells_matched': n_match,
+        'match_ratio': round(n_match / len(rec_rows), 4) if rec_rows else None,
+        'unreported_registered': n_reg,
+        'documents_cited': len(cited_docs & doc_ids),
+        'documents_in_corpus': len(doc_ids), 'fields_in_schema': len(fields),
+        'blocking_n': len(issues), 'recovery_n': len(recovery),
     }
     with open(os.path.join(args.out, 'matrix_provenance_summary.json'), 'w', encoding='utf-8') as fh:
         json.dump(summary, fh, ensure_ascii=False, indent=1, sort_keys=True)

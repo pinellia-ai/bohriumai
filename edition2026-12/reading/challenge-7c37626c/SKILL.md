@@ -11,6 +11,30 @@ description: |
 
 # 公式解析与数学推理 — MathML 证据核验版 Skill（p5 v1）
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 0. 运行契约（最高优先）
 
 1. **Step 0 必做**：读 `/input/case.json` 的 `output_contract`——result.json 字段名与嵌套结构**逐字段原样落实**；`case_id` 原样读取，禁止自造。
@@ -39,18 +63,22 @@ description: |
 
 ### Step 1 公式清点与 MathML 结构还原（认得准）
 ```
-python3 scripts/mathml_structure_audit.py --formulas-xml /input/artifacts/source-formulas.xml \
+python3 "$SKILL_DIR/scripts/mathml_structure_audit.py" --formulas-xml /input/artifacts/source-formulas.xml \
     --transcribed transcribed.json --out /app/work
 ```
 - 解析真实 MathML 节点（m:math），提取结构特征：mfrac/msup/msub/msubsup/msqrt/mroot/mfenced 计数 + mi/mn/mo token 集合。
 - 转录 LaTeX 对照：`\frac` 数==mfrac、`^` 数==msup+msubsup、`_` 数==msub+msubsup、`\sqrt` 数==根式数；**数字 token 集合必须一致**（丢项/添项拦截）；希腊字母与单字母标识符覆盖。
 - 括号配对：`{}` 与 `\left \right` 必须平衡。
 - 来源 ID 保留：转录必须携带 source_id 指回 XML 节点；漏登记/幻影 ID ⇒ FAIL。
+- **两段式转写（实测坑）**：XML 节点若无 id 属性，审计器按文档序生成
+  `formula-1/2/...` 并落 `formula_inventory.json`。先跑一次审计器拿到真实
+  source_id 映射，**再按映射写 transcribed.json**；凭空自造 `f1` 这类 ID
+  会被判 phantom（幻影 ID ⇒ FAIL）。transcribed 的 latex 必须逐字对应同一节点。
 - **C02 缺失分支**：XML 不存在或无 math 节点 ⇒ `insufficient_evidence` 退出 1，登记缺失，不反推。
 
 ### Step 2 变量表（讲得清）
 ```
-python3 scripts/variable_provenance_audit.py --variables variables.json \
+python3 "$SKILL_DIR/scripts/variable_provenance_audit.py" --variables variables.json \
     --formulas transcribed.json --texts texts.json --out /app/work
 ```
 - 每符号 source 三态：`original`（quote 逐字命中真实原文 + defined_at 定位）/ `contextual`（inference_basis 必填）/ `common_sense`（显式标注，原文已有定义却标常识 ⇒ FAIL）。
@@ -65,7 +93,7 @@ python3 scripts/variable_provenance_audit.py --variables variables.json \
 
 ### Step 4 数值核验（算得回）
 ```
-python3 scripts/numeric_verify.py --verify verification.json --formulas transcribed.json \
+python3 "$SKILL_DIR/scripts/numeric_verify.py" --verify verification.json --formulas transcribed.json \
     --derivations derivations.json --out /app/work
 ```
 - **纯标准库 AST 安全求值**（白名单节点，禁 import/属性/lambda；无 sympy 依赖），脚本真实复算，不信自报 computed。
@@ -171,3 +199,21 @@ result.json 顶层含 output_contract **全部字段**（原样字段名），�
 退出码统一：0 全过 / 1 有阻断或证据不足 / 2 输入不可用 / 3 能力不可用。
 确定性：集合遍历一律 sorted()；PYTHONHASHSEED 1 vs 999 实测 13 产物字节一致。
 用法与输出以脚本头部 docstring 为准；产物写 --out 目录后移入 /app/output/。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
+
+## 附：v3 make_demo 收编实测（2026-12-20，合成演示非正式案例答案）
+
+`scripts/make_demo.py`（产物走 SELFTEST_OUT/临时目录，包内零二进制）：
+source-formulas.xml（3 公式 MathML）+ 转写/数值核验/变量溯源全件+ bad/empty
+变体。good 三器 rc=0（3 公式 0 missing 0 phantom；5 数值核验 0 blocking；
+9 变量 recovery=1）；bad 三器 rc=1 全检出。最小调用示例随包交付。

@@ -26,6 +26,15 @@ DIMS = ('task', 'metric', 'units', 'material', 'pollutant', 'budget')
 VERDICTS = ('comparable', 'noncomparable', 'unreported')
 SYNTH_KINDS = ('pooled_mean', 'pooled_range', 'rank', 'delta', 'qualitative_only')
 
+def _sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 
 def strict_load(path):
     def bad_constant(x):
@@ -76,7 +85,18 @@ def main():
     cells = mx.get('cells') or []
     documents = corpus.get('documents') or []
     if not cells or not documents:
-        print('EMPTY_INPUT: 矩阵或语料为空，无可比性对象')
+        print('EMPTY_INPUT: 须落最小产物（blocked + EMPTY_INPUT + 输入哈希 + 零值 evidence），不虚报成功')
+        empty_summary = {'status': 'blocked',
+                         'blocking_issues': ['EMPTY_INPUT:no_audit_objects'],
+                         'recovery_notes': [], 'artifacts': {},
+                         'sources': {},
+                         'evidence': {'pairs_checked': 0, 'pairs_matched': 0, 'comparable_pairs': 0, 'syntheses_checked': 0, 'blocking_n': 1, 'recovery_n': 0}}
+        _hash_map = {a: (_sha256(getattr(args, a)) if getattr(args, a) and os.path.isfile(getattr(args, a)) else None)
+                     for a in ['workorder', 'corpus', 'matrix', 'comparability', 'synthesis']}
+        empty_summary['sources'] = {
+            ('input_%s_sha256' % k): v for k, v in sorted(_hash_map.items())}
+        with open(os.path.join(args.out, 'comparability_gate_summary.json'), 'w', encoding='utf-8') as fh:
+            json.dump(empty_summary, fh, ensure_ascii=False, indent=1, sort_keys=True)
         return 1
 
     issues = []
@@ -249,6 +269,30 @@ def main():
         'syntheses_checked': len(syntheses),
         'blocking_issues': sorted(issues), 'recovery_notes': sorted(recovery),
         'status': 'pass' if not issues else 'blocked',
+    }
+    # 对账三件套：产物哈希 + 输入哈希 + 同源证据摘要（供评测独立复核，不采信自报结论）
+    _prods = {}
+    for _name in sorted(os.listdir(args.out)):
+        _fp = os.path.join(args.out, _name)
+        if _name != 'comparability_gate_summary.json' and os.path.isfile(_fp):
+            _prods[_name] = os.path.abspath(_fp)
+    summary['artifacts'] = _prods
+    summary['sources'] = {
+        'artifacts': {k: _sha256(v) for k, v in sorted(_prods.items())},
+        **{('input_%s_sha256' % os.path.splitext(os.path.basename(a))[0]):
+           (_sha256(a) if a and os.path.isfile(a) else None)
+           for a in (args.workorder, args.corpus, args.matrix,
+                     args.comparability, args.synthesis)},
+    }
+    summary['evidence'] = {
+        'pairs_checked': len(pair_index), 'pairs_matched': n_match,
+        'comparable_pairs': len(comparable_pairs),
+        'verdict_distribution': {v: sum(1 for p in pair_index.values()
+                                        if (p.get('verdict') if isinstance(p, dict) else None) == v)
+                                 for v in sorted(VERDICTS)},
+        'noncomparable_retained': len(retained_keys & nc_pairs),
+        'syntheses_checked': len(syntheses),
+        'blocking_n': len(issues), 'recovery_n': len(recovery),
     }
     with open(os.path.join(args.out, 'comparability_gate_summary.json'), 'w', encoding='utf-8') as fh:
         json.dump(summary, fh, ensure_ascii=False, indent=1, sort_keys=True)

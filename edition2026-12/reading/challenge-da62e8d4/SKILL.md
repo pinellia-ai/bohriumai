@@ -9,6 +9,30 @@ description: |
 
 # Reproduction Checklist & Report — 论文复现与方法验证 Skill
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 1. 用途与适用范围
 
 把"结果对不上"变成可核验的归因条目，把复现做成"找得齐、跑得对、对得上、讲得清"的流程。聚焦**复现清单 + 参数复原 + 结果对比表 + 归因报告**主线；论文正文、附录与仓库中的材料是唯一事实依据。
@@ -59,14 +83,14 @@ description: |
 
 ### Step 3 实际运行两份候选方法（本期核心，不可跳过）
 1. 定位包内两份候选实现（`ls -R /input/`，读 README/manifest 确认哪两份是 `method_A` / `method_B`），记录各自路径与哈希。
-2. **真实执行**：`python3 scripts/run_candidates.py <method_A入口> <method_B入口> [--args ...]`
+2. **真实执行**：`python3 "$SKILL_DIR/scripts/run_candidates.py" <method_A入口> <method_B入口> [--args ...]`
    → 逐个 `subprocess` 运行，捕获 **stdout / stderr / 退出码 / 墙钟耗时**，落 `run_log_A.txt` / `run_log_B.txt` 与 `runs.csv`。
    → 从输出中提取数值指标（JSON 优先，其次正则抓 `metric=value`），落 `metrics_raw.json`。
    → **运行失败如实记录**：退出码非 0 时保留完整 stderr，该方法标 `run_failed`，指标置 null，**不编造数值**。
 3. 可控重复：同一方法至少跑 2 次（不同随机种子若支持），记录 run 间波动，用于区分"数值噪声"与"方法性差异"。
 
 ### Step 4 三方结果对比（对得上）
-- `python3 scripts/compare_metrics.py metrics_raw.json tolerance_declared.json --paper paper_values.json`
+- `python3 "$SKILL_DIR/scripts/compare_metrics.py" metrics_raw.json tolerance_declared.json --paper paper_values.json`
   → `comparison.csv`：`{metric, paper_value, method_A, method_B, dev_A, dev_B, dev_AB, tolerance, within_A, within_B, verdict}`。
 - 比较口径写明：同一数据集？同一指标定义？宏平均还是微平均？单位是否一致？口径不一致先统一再比，换算写进 note。
 - **区分三类差异**：run 间波动（同方法多种子）< 方法间差异（A vs B）< 与论文差异（实现/数据/描述不足）。用实际数字判定，不用"可能是随机性"搪塞。
@@ -156,10 +180,10 @@ description: |
 
 | 脚本 | 用法 | 产物 |
 |---|---|---|
-| `run_candidates.py` | `python3 scripts/run_candidates.py <A入口.py> <B入口.py> [--repeat 2] [--timeout 120]` | `runs.csv`、`run_log_A.txt`、`run_log_B.txt`、`metrics_raw.json` |
-| `compare_metrics.py` | `python3 scripts/compare_metrics.py metrics_raw.json tolerance_declared.json [--paper paper_values.json]` | `comparison.csv`、`comparison_summary.json` |
-| `env_snapshot.py` | `python3 scripts/env_snapshot.py /input` | `env_snapshot.json`（真实版本与文件哈希） |
-| `reconcile.py` | `python3 scripts/reconcile.py counts.json` | `reconciliation.csv` |
+| `run_candidates.py` | `python3 "$SKILL_DIR/scripts/run_candidates.py" <A入口.py> <B入口.py> [--repeat 2] [--timeout 120]` | `runs.csv`、`run_log_A.txt`、`run_log_B.txt`、`metrics_raw.json` |
+| `compare_metrics.py` | `python3 "$SKILL_DIR/scripts/compare_metrics.py" metrics_raw.json tolerance_declared.json [--paper paper_values.json]` | `comparison.csv`、`comparison_summary.json` |
+| `env_snapshot.py` | `python3 "$SKILL_DIR/scripts/env_snapshot.py" /input` | `env_snapshot.json`（真实版本与文件哈希） |
+| `reconcile.py` | `python3 "$SKILL_DIR/scripts/reconcile.py" counts.json` | `reconciliation.csv` |
 
 ## 8. 最小调用示例（示意输出，非正式案例结果）
 
@@ -173,6 +197,17 @@ description: |
  "gaps":["权重文件缺失"],"uncertainty_notes":[],"changes":[]}
 ```
 
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
+
 ## 附：运行时硬性契约（评分相关，逐条执行，优先级最高）
 
 1. **Step 0 必做——读 output_contract**：打开 `/input/case.json`，找到 `output_contract` 字段（如存在）。它定义本案例 `result.json` 必须包含的全部字段。**原样保留字段名与嵌套结构，逐字段落实内容**；contract 里有而本文件 §4 未描述的字段，按 contract 字段语义填实际结果，绝不遗漏；contract 缺失时按本文件 §4 结构输出并在 uncertainty_notes 登记。
@@ -182,3 +217,13 @@ description: |
 5. **不虚构**：无数据、无文件、无软件状态一律不编造；材料缺失写 gaps，无法判断写 uncertainty，禁止把推断写成事实。
 6. **可核验**：每个关键结论保留来源定位（页/段/句/表号/图号或文件位置），他人可独立复核。
 7. **交付物自检**：本 Skill 的提交材料为 SKILL.md + README.md（使用与方法说明）；运行时按上述契约执行案例。二者不一致处以本节契约为准。
+
+## 附：v3 make_demo 收编实测（2026-12-20，合成演示非正式案例答案）
+
+`scripts/make_demo.py`（产物走 SELFTEST_OUT/临时目录，包内零二进制）：
+合成论文（参数/结果/材料段）+ 两份**真实可运行**候选方法（闭式解 vs
+梯度下降）+ paper_values.json + case.json。全链路实测：env_snapshot 真实
+执行 → tolerance_declared 落盘 → run_candidates --repeat 2 共 4 executions
+全 ok（metrics 真实提取 rmse=0.039671/r2=0.998938，spread=0）→
+compare_metrics comparison.csv 双 within（dev_A=0.0093 dev_B=0.0179）→
+synthetic_level=both_within_tolerance。最小调用示例随包交付。

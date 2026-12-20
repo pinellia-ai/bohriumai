@@ -1,0 +1,53 @@
+{
+ "python": "3.13.12",
+ "python_full": "3.13.12 (main, Feb  4 2026, 00:40:20) [Clang 21.1.4 ]",
+ "executable": "/Users/maggie/.workbuddy/binaries/python/versions/3.13.12/bin/python3",
+ "platform": "macOS-14.8.7-x86_64-i386-64bit-Mach-O",
+ "machine": "x86_64",
+ "libraries": {
+  "numpy": "2.5.4",
+  "scipy": "1.18.1",
+  "pandas": "3.1.1",
+  "sklearn": "1.9.1",
+  "torch": "absent (ModuleNotFoundError)",
+  "sympy": "absent (ModuleNotFoundError)",
+  "matplotlib": "3.11.2",
+  "pmlb": "absent (ModuleNotFoundError)",
+  "fitz": "absent (ModuleNotFoundError)",
+  "docx": "absent (ModuleNotFoundError)",
+  "pptx": "1.0.2"
+ },
+ "input_files": [
+  {
+   "path": "/tmp/rd_da62/case.json",
+   "bytes": 458,
+   "sha256": "2afe754fadefbdd409bd3a0660bfb11d6d0b8f66c571e661b43e94ec0b2e7e7c"
+  },
+  {
+   "path": "/tmp/rd_da62/env_snapshot.json",
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "path": "/tmp/rd_da62/method_A.py",
+   "bytes": 2008,
+   "sha256": "e8b17843224ee997b660e277229b5bef98d0e1174473ef110492a86838d1ab30"
+  },
+  {
+   "path": "/tmp/rd_da62/method_B.py",
+   "bytes": 1208,
+   "sha256": "d1ea56c9e63dae0f86e3af61d3d535ad89f451e5558e0938bd70e42fdf02c03d"
+  },
+  {
+   "path": "/tmp/rd_da62/paper.txt",
+   "bytes": 1033,
+   "sha256": "9ae8eea632fce6d868859b3b49a89ab708a2ead53635d85cc65eb7e9b487cf9f"
+  },
+  {
+   "path": "/tmp/rd_da62/paper_values.json",
+   "bytes": 32,
+   "sha256": "c7c4952a3d1da96e42dd8d2f4362150d26179237aa5440e4e9c54d4801ffd271"
+  }
+ ],
+ "input_file_count": 6
+}

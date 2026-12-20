@@ -1,0 +1,34 @@
+{
+ "declared_commands": {
+  "pdf-text-tool": {
+   "available": false,
+   "found": []
+  },
+  "ocr-tool": {
+   "available": true,
+   "found": [
+    {
+     "cmd": "tesseract",
+     "path": "/usr/local/bin/tesseract"
+    }
+   ]
+  },
+  "pdf-render-tool": {
+   "available": false,
+   "found": []
+  }
+ },
+ "optional_modules": {
+  "pypdf": {
+   "available": true,
+   "version": "7.1.1"
+  },
+  "fitz": {
+   "available": false
+  },
+  "pdfplumber": {
+   "available": false
+  }
+ },
+ "principles": "声明预装工具优先；未声明库只作可选增强；探测失败如实登记不虚构。"
+}

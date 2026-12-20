@@ -159,17 +159,12 @@ python3 "$SKILL_DIR/scripts/reconcile.py" counts.json
 
 ## 6. 自查清单
 
-1. [ ] 正文流连续无断档？页眉页脚剔除有规则且逐条留痕？
-2. [ ] **剔除未按长度误删**？大标题/章节标题/参考文献都还在？
-3. [ ] 多栏顺序正确？跨栏分带插流？左右栏未串成一句？
-4. [ ] 表格按真实 x 间隙识别（含单文本对象内多空格切分）？单元格坐标齐？标了 inferred？
-5. [ ] 公式上下标/希腊字母统计如实？未解读科学含义？
-6. [ ] 每个元素带 page+column+bbox 定位？
-7. [ ] **verbatim_verify 全量跑过**（非抽样）？blocking_issues=0？
-8. [ ] 漏字判 truncated、错字判 reordered、漏段判 missing，未被子串命中放过？
-9. [ ] `reconcile.py` ALL PASS（总数=保留+剔除；总数=合并行+预摘噪声；编号连续；字符数一致）？
-10. [ ] 无文本层时如实转 OCR 路线并标置信度，未编造文字？
-11. [ ] result.json 含 output_contract 全部字段、case_id 原样？
+1. [ ] 正文流连续无断档？页眉页脚剔除有规则且逐条留痕？未按长度误删（大标题/章节标题/参考文献都在）？
+2. [ ] 多栏顺序正确？跨栏分带插流？左右栏未串成一句？
+3. [ ] 表格按真实 x 间隙识别（含多空格切分）？坐标齐？标 inferred？公式统计如实未解读含义？元素带 page+column+bbox？
+4. [ ] **verbatim_verify 全量跑过**？blocking_issues=0？漏字判 truncated、错字判 reordered、漏段判 missing？
+5. [ ] `reconcile.py` ALL PASS（总数=保留+剔除；总数=合并行+预摘噪声；编号连续；字符数一致）？
+6. [ ] 无文本层如实转 OCR 并标置信度，未编造？result.json 含 output_contract 全部字段、case_id 原样？
 
 ## 7. 效率约束
 
@@ -192,6 +187,10 @@ pdftoppm -png -r 200 doc.pdf /app/work/page     # 声明 pdf-render-tool 逐页�
 tesseract /app/work/page-1.png stdout -l eng    # 声明 ocr-tool 逐页 OCR
 ```
 OCR 置信度逐页标注（tesseract `--psm` + conf 输出）；低置信页登记 gaps；OCR 工具不可用 → gaps 如实登记，不编造文字。
+
+## 附：result.json 组装规范（评测对账抓手）
+
+**v4 起统一约定由 pdf_layout_parse.py / verbatim_verify.py / reconcile.py 确定性写入，agent 不要手工拼**：`sources`（全部输入 role/path/sha256 + artifacts 产物清单含 sha256，排除 result.json 自身防自回收）、`evidence`（pages/kept/removed/sections/tables/formulas/gaps 计数 + verbatim_rate + verdicts + 两项核验 all_pass，随每步核验同步刷新，禁止手填）、`uncertainty`（gaps 真实导出）、`changes`（指向 changes.md+sha256）。status 与 evidence 强一致：任何 blocking 存在时 status 不得为 success。产物落 `/app/output/` 绝对路径；无 case.json 契约时按 §4 结构输出全部字段。
 
 ## 附：运行时硬性契约（评分相关，逐条执行，优先级最高）
 
@@ -217,3 +216,19 @@ v1（attempt 139825）出分 48.67，低于同题 12 月公开最低 71.0 达 22
 | 非 PDF/无文本层 | 退 1，输出真实 OCR 命令（pdftoppm + tesseract），不编造文字 |
 
 实测暴露并修复 2 处 v2 缺陷：① tool_probe.json 写入时 --out 目录未创建（FileNotFoundError 致 bbox 路径误降级）→ makedirs 前置；② pdftotext -bbox-layout 词级输出丢失行内多空格分隔语义（表格 0 检出）→ 词按 y 聚合成行，间隙 >1.5×字号还原双空格。**判据有效修代码不放宽判据。**
+
+## 附：v5 契约修复 + make_demo 实测记录（合成演示，非正式案例答案）
+
+**status 枚举契约修复**：无 case.json 契约时 result.json 顶层 status 由 `'ok'`
+（不在 §4 枚举内）改为 `success`；有 blocking 时仍降 `partial`，判据不放宽。
+
+**make_demo.py（scripts/）**：纯标准库生成 2 页双栏合成 PDF（跨栏标题/页眉
+页脚/章节/表格多空格网格/公式(1)/参考文献/caption）+ case.json（含
+output_contract），输出走 SELFTEST_OUT/临时目录，包内零二进制。
+
+**全链路实测**：parse pages=2 layout=2-column kept=37 removed=2
+sections=4 tables=1 cells=9 formulas=1（reference 分区正确）→
+verify checked=37 verbatim_rate=1.0000 exact=37 → reconcile ALL PASS →
+result.json status=success + case_id 原样 + evidence 同步刷新。
+真实 4 页单栏 PDF 回归 exact=4 ALL PASS。与解析器同源迭代抓到 demo
+第 2 页内容映射缺陷并修复（判据有效修代码不放宽判据）。

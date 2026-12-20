@@ -74,6 +74,16 @@ def write_csv(path, header, rows):
         w.writerows(rows)
 
 
+
+def _sha256(p):
+    import hashlib
+    h = hashlib.sha256()
+    with open(p, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--case', required=True)
@@ -223,6 +233,20 @@ def main():
         'paras_checked': len(set(src_by) & set(tgt_by)), 'checks': n_checks,
         'blocking': len(issues), 'issues': issues, 'recovery': recovery,
     }
+    # 对账三件套：产物绝对路径 + sources 哈希（排除 result.json 自身）+ evidence 同源统计
+    _mine = {'relation_audit.csv': os.path.join(args.out, 'relation_audit.csv'),
+             'relation_summary.json': os.path.join(args.out, 'relation_summary.json')}
+    summary['artifacts'] = {k: os.path.abspath(v) for k, v in sorted(_mine.items())
+                            if os.path.isfile(v)}
+    summary['sources'] = {'artifacts': {k: _sha256(v)
+                                        for k, v in sorted(summary['artifacts'].items())
+                                        if os.path.isfile(v)},
+                          'inputs': {'case.json': _sha256(args.case),
+                                     'translation.json': _sha256(args.translation)}}
+    summary['evidence'] = {'paras_checked': summary['paras_checked'],
+                           'checks': n_checks,
+                           'recovery_count': len(recovery),
+                           'blocking': len(issues)}
     with open(os.path.join(args.out, 'relation_summary.json'), 'w', encoding='utf-8') as fh:
         json.dump(summary, fh, ensure_ascii=False, indent=1, sort_keys=True)
     print(f'relation_fidelity_audit: paras={summary["paras_checked"]} checks={n_checks} '

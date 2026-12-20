@@ -1,0 +1,262 @@
+{
+ "changes": {
+  "file": "changes.md",
+  "sha256": "8ee960d38bce17c7c7f376d59b5625563a6b68645f34ee4210e894652f39cc71"
+ },
+ "deliverables": [
+  "GITHUB_URL.txt",
+  "README.md",
+  "SKILL.md",
+  "SUBMISSION.md",
+  "blocks.csv",
+  "counts.json",
+  "extract_run_log.json",
+  "formulas.csv",
+  "paragraphs.csv",
+  "parse_summary.json",
+  "pdf_extract.py",
+  "pdf_layout_parse.py",
+  "reconcile.py",
+  "removed.csv",
+  "sections.csv",
+  "tables.csv",
+  "tool_probe.json",
+  "verbatim_verify.py"
+ ],
+ "document": {
+  "layout": "1-column",
+  "pages": 4,
+  "provenance": "pypdf_visitor_text",
+  "text_layer": true
+ },
+ "evidence": {
+  "artifacts_n": 19,
+  "formulas": 0,
+  "gaps_n": 0,
+  "kept_paragraphs": 4,
+  "layout_columns": 1,
+  "pages": 4,
+  "removed": 0,
+  "sections": 0,
+  "tables": 0,
+  "verification_all_pass": false
+ },
+ "extraction_rules": {
+  "header_footer_removal": "位置+模式双条件，结构元素永不剔，剔除逐条留痕 removed.csv",
+  "reading_order": "跨栏分带插流，带内左栏先于右栏；分栏前先摘边缘噪声"
+ },
+ "formulas": [],
+ "gaps": [],
+ "output_contract_source": "generic_full_set",
+ "paragraphs": [
+  {
+   "locator": {
+    "bbox": [
+     50.0,
+     740.0,
+     50.0,
+     750.0
+    ],
+    "column": 1,
+    "page": 1
+   },
+   "p": 1,
+   "text": "Protective coatings for sodium layered oxides: a short review",
+   "type": "body"
+  },
+  {
+   "locator": {
+    "bbox": [
+     50.0,
+     740.0,
+     50.0,
+     750.0
+    ],
+    "column": 1,
+    "page": 2
+   },
+   "p": 2,
+   "text": "Alumina and phosphate coatings are the most reported approaches.",
+   "type": "body"
+  },
+  {
+   "locator": {
+    "bbox": [
+     50.0,
+     740.0,
+     50.0,
+     750.0
+    ],
+    "column": 1,
+    "page": 3
+   },
+   "p": 3,
+   "text": "Reported retention values range widely across studies.",
+   "type": "body"
+  },
+  {
+   "locator": {
+    "bbox": [
+     50.0,
+     740.0,
+     50.0,
+     750.0
+    ],
+    "column": 1,
+    "page": 4
+   },
+   "p": 4,
+   "text": "This revision adds a comparison table of coating thickness versus retention.",
+   "type": "body"
+  }
+ ],
+ "parse_measured": {
+  "blocks_total": 4,
+  "chars_extracted": 255,
+  "formulas": 0,
+  "kept": 4,
+  "layout_columns": 1,
+  "merged_lines": 4,
+  "notes": [
+   "表格由空白网格推断，标注 inferred=whitespace_grid，需人工复核合并单元格",
+   "公式上下标按 Unicode 与 _^ 语法统计，不解读科学含义"
+  ],
+  "pages": 4,
+  "pages_with_text": 4,
+  "pages_without_text": 0,
+  "paragraph_numbering_contiguous": true,
+  "paragraph_types": {
+   "body": 4
+  },
+  "presplit_noise": 0,
+  "provenance": "pypdf_visitor_text",
+  "raw_text_fragments": 4,
+  "removed": 0,
+  "sections": 0,
+  "table_cells": 0,
+  "tables": 0,
+  "text_layer": true
+ },
+ "removed": [],
+ "sections": [],
+ "sources": {
+  "artifacts": [
+   {
+    "bytes": 109,
+    "path": "GITHUB_URL.txt",
+    "sha256": "4639772c99270fcafeb56cc17525bbf51bb015fecf81c52c8cbee421b2ee4a67"
+   },
+   {
+    "bytes": 12114,
+    "path": "README.md",
+    "sha256": "d87ac15c95da10d4bec7017159601c81cbec06d6c69c86295c4a4996b278b56c"
+   },
+   {
+    "bytes": 17236,
+    "path": "SKILL.md",
+    "sha256": "1bbdeaebdf844481fe470c21a03335e2f8070a82cf023a19b41a4163eee505ff"
+   },
+   {
+    "bytes": 1182,
+    "path": "SUBMISSION.md",
+    "sha256": "9f7ea288eb2b967fc6d82c4edd6ea04728e1e22634014b40895ba88fe613c698"
+   },
+   {
+    "bytes": 417,
+    "path": "blocks.csv",
+    "sha256": "aa43b2faf5b4c99e072079cdf90694677f2a9e7dc79da95caab742a5738c4575"
+   },
+   {
+    "bytes": 511,
+    "path": "changes.md",
+    "sha256": "8ee960d38bce17c7c7f376d59b5625563a6b68645f34ee4210e894652f39cc71"
+   },
+   {
+    "bytes": 516,
+    "path": "counts.json",
+    "sha256": "463608d156a0c1537810686d0da4e66fdcec142d89587cda64044dc659df9d92"
+   },
+   {
+    "bytes": 175,
+    "path": "extract_run_log.json",
+    "sha256": "5868cec2c736644e6fc8e5f762f94e1c641cb531ca12926ff1cc8841b5431f65"
+   },
+   {
+    "bytes": 92,
+    "path": "formulas.csv",
+    "sha256": "a17604e4531e93afd472a268788d6a86ac03300798046c5c2f8be7f9de3244f9"
+   },
+   {
+    "bytes": 456,
+    "path": "paragraphs.csv",
+    "sha256": "a0d94a3a9aa5a1259a66ddcb85d9ceb5e58c0000f40544988f9c0eb8ba740adc"
+   },
+   {
+    "bytes": 647,
+    "path": "parse_summary.json",
+    "sha256": "bacdb03ef0d54310600ea8b91da84bb7130117f87b43b20f66d60b31e614b865"
+   },
+   {
+    "bytes": 13044,
+    "path": "pdf_extract.py",
+    "sha256": "82cc81e7ed62712133e925345d638a62ed2caa2fda0331e46795d73dee990610"
+   },
+   {
+    "bytes": 43330,
+    "path": "pdf_layout_parse.py",
+    "sha256": "e672c6b5bd2cea52868329de3ceb63ac996fa33c2266fb61d52cc2425d9c49d5"
+   },
+   {
+    "bytes": 4191,
+    "path": "reconcile.py",
+    "sha256": "6e9d5fc960f553b513d205a247a5934b12296eb8b1e188ee3027340f3ae9ac3e"
+   },
+   {
+    "bytes": 25,
+    "path": "removed.csv",
+    "sha256": "e994702db078b30864441e456e03b4b7dc57acfe419e1592c304e832fe1cc1b5"
+   },
+   {
+    "bytes": 71,
+    "path": "sections.csv",
+    "sha256": "2aed750d936bf9f27280e7d6235098777eaab7e9b3e8058ff65c8d5807ea4ccf"
+   },
+   {
+    "bytes": 47,
+    "path": "tables.csv",
+    "sha256": "ae1ca477f691157e15cffd906180cb9b038203d36fa214c97d519bdc132fbfe9"
+   },
+   {
+    "bytes": 585,
+    "path": "tool_probe.json",
+    "sha256": "f157272ad03b9b3b4f8c1858173ec56837ae9cd7f52af6e2cc9be495c68efd79"
+   },
+   {
+    "bytes": 18585,
+    "path": "verbatim_verify.py",
+    "sha256": "2f0e3c2e4844c90b2cb2734b7a6150682560636b01e71ba51dc8fd9454a789f0"
+   }
+  ],
+  "inputs": [
+   {
+    "exists": true,
+    "path": "/tmp/rd08_test/doc.pdf",
+    "role": "pdf",
+    "sha256": "7feb5ff20c880307dd6115937d00297266327b40ccfb43c88466444ea6550a17"
+   }
+  ]
+ },
+ "status": "ok",
+ "tables": [],
+ "task": "pdf_structured_parsing",
+ "uncertainty": [],
+ "uncertainty_notes": [],
+ "verification": {
+  "all_pass": false,
+  "verbatim": {
+   "detail": "输入不存在: /tmp/rd08_test/paragraphs.csv",
+   "reason": "input_missing",
+   "status": "blocked"
+  }
+ }
+}

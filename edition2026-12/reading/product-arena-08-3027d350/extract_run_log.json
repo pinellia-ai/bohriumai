@@ -1,0 +1,13 @@
+{
+ "attempts": [
+  {
+   "path": "pdftotext_bbox",
+   "status": "unavailable"
+  },
+  {
+   "path": "pypdf",
+   "status": "ok"
+  }
+ ],
+ "final_provenance": "pypdf_visitor_text"
+}

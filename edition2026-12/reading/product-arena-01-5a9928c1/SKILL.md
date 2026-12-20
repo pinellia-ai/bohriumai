@@ -10,6 +10,30 @@ description: |
 
 # Term-Paragraph-Relation Translation Audit — 文献翻译（第5期改造版）
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 0. 运行时硬性契约（评分相关，优先级最高，逐条执行）
 
 1. **Step 0 必做——读 output_contract**：打开 `/input/case.json`，找到 `output_contract` 字段。
@@ -51,20 +75,20 @@ description: |
 - 数字、单位、公式、文献编号**原样保留**（不改写不换算）；图表编号中英对应（Fig. 2→图 2）。
 
 ### Step 2 术语一致性核验（术语稳）
-`python3 scripts/term_consistency_audit.py --case case.json --translation translation.json --out work/`
+`python3 "$SKILL_DIR/scripts/term_consistency_audit.py" --case case.json --translation translation.json --out work/`
 - T1 条目齐备/来源受控/无重复；T2 首现位置可复算且须全文最早出现段；
 - T3 缩写首现格式；T4 **逐处出现核验**：原文每段含术语⇒译文该段（含跨页归并段）必须用锁定译名，
   rejected_variants 出现即 term_variant_used；T5 角色覆盖登记；
 - T6 高频词未入表升级人工确认（recovery 非阻断）；T7 违规逐处定位到 para+role。
 
 ### Step 3 段落对齐核验（段落全）
-`python3 scripts/paragraph_alignment_audit.py --case ... --translation ... --out work/`
+`python3 "$SKILL_DIR/scripts/paragraph_alignment_audit.py" --case ... --translation ... --out work/`
 - P1 count 对账（归并修正）；P2 漏段/重段/幻影段/**幻影映射**（map 登记但译文缺失）；
 - P3 段序单调不错位；P4 双语 src 逐字一致（归并段=merged_from 按序拼接）+tgt 非空+
   译法依据+回查定位 page 一致；P5 跨页归并两端定位+异页核验；P6 paragraph_map 全覆盖。
 
 ### Step 4 关系保真核验（关系准）
-`python3 scripts/relation_fidelity_audit.py --case ... --translation ... --out work/`
+`python3 "$SKILL_DIR/scripts/relation_fidelity_audit.py" --case ... --translation ... --out work/`
 - F1 数字池逐段对照（原文⊆译文；新增数字须在译法依据中解释）；F2 单位组合保留；
 - F3 公式/化学式原样；F4 文献引用标记保留；F5 图表编号规范化对照（figure/table/equation+num）；
 - F6 否定不得译丢（NEG_EN→NEG_ZH）；F7 限定/因果/让步词面缺失升级人工确认（recovery）；
@@ -144,10 +168,28 @@ relations_audit 覆盖关键句且自报与实测一致；公式/数字/引用�
   段落 blocking=6（重段/幻影映射/漏段 para5/src 改写 85%→86%/译法依据空/归并两端定位缺失）；
   关系 blocking=12（数字 85% 丢失+86% 无解释/单位 1000 h 丢失/引用 [12] 丢失+数字 12/
   否定译丢/指代未登记×2/自报冲突×4）。
-- 空输入×3 退 1；Infinity JSON 退 2；缺失文件退 2。
+- 空输入×3 退 1（EMPTY_INPUT 不虚报）；Infinity JSON 退 2；缺失文件退 2。
 - 跨哈希种子 PYTHONHASHSEED=1 vs 999：**6 产物 SHA256 完全一致**。
+- **对账三件套（本轮 v3）**：三审计器把自身产物的 **artifacts 绝对路径映射**、
+  **sources 哈希表（排除 result.json 自身）**、**evidence 同源统计**
+  （consistency_ratio / coverage / checks / roles_covered / recovery_count）写进各自
+  summary JSON，Agent 组装 result.json 时直接合并——评审不看文件也能对账。
 - 实测驱动修复 4 处：①术语核验漏跨页归并段（para7 术语报 untranslated）→按 merged_from 映射查归并后译文；
   ②双语 src 逐字核验不支持归并拼接→归并段 expect=源段按序拼接（空白规范化）；
   ③Fig. 2↔图 2 被误报 figref_lost→编号规范化 (kind,num) 对照；
   ④漏段判据只看 map 登记不看译文实际存在→补幻影映射检出（map_tgt_missing_in_bilingual）。
   另补演示 para6 指代登记（These results 先行词）——判据有效修数据不放宽。
+
+## 附：result.json 组装规范（评测对账抓手）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射。逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（三审计器 summary 的 consistency_ratio / coverage / checks / blocking / recovery 计数），数字来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok；任一器 blocking>0 不得声称翻译完成。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染（三审计器已把自身产物的 artifacts/sources 写进 summary JSON，Agent 组装时直接合并）。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；无 case.json 契约时按 §4 结构输出全部字段。
+
+## 附：v4 make_demo 收编实测（2026-12-20，合成演示非正式案例答案）
+
+`scripts/make_demo.py`（收编版，产物走 SELFTEST_OUT/临时目录，包内零
+二进制）：8 源段/4 术语/7 关系 + good/bad/empty/broken 全变体。good 三器
+rc=0；bad 三器 rc=1 全检出。最小调用示例随包交付。

@@ -60,6 +60,24 @@ def map_pixel(value, p0, p1, v0, v1, axis_type):
     return v0 + frac * (v1 - v0)
 
 
+
+def _sha256(p):
+    import hashlib
+    h = hashlib.sha256()
+    with open(p, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _grade_dist(conclusions):
+    d = {}
+    for c in conclusions:
+        g = c.get('grade') or 'unknown'
+        d[g] = d.get(g, 0) + 1
+    return d
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--reading', required=True)
@@ -318,6 +336,29 @@ def main():
                'axes': len(axes), 'series': len(series), 'csv_rows': len(csv_rows),
                'conclusions': len(conclusions), 'blocking_issues': len(issues),
                'recovery': recovery, 'issues': issues}
+    with open(os.path.join(a.out, 'reading_summary.json'), 'w', encoding='utf-8') as fh:
+        json.dump(summary, fh, ensure_ascii=False, indent=1)
+
+    # ---- 对账三件套：审计器自带产物登记 + sources 哈希（排除 result.json 自身）----
+    # result.json 由 Agent 汇总组装；本器先把自己产物的绝对路径与哈希写进
+    # reading_summary.json 的 artifacts/sources 键，Agent 组装时直接合并，
+    # 评审不看文件也能对账（数字来自本次真实运行，禁止手填）。
+    _mine = {'reading_reconciliation.csv': os.path.join(a.out, 'reading_reconciliation.csv'),
+             'reading_summary.json': os.path.join(a.out, 'reading_summary.json')}
+    summary['artifacts'] = {k: os.path.abspath(v) for k, v in sorted(_mine.items())
+                            if os.path.isfile(v)}
+    summary['sources'] = {'artifacts': {k: _sha256(v)
+                                        for k, v in sorted(summary['artifacts'].items())
+                                        if os.path.isfile(v)},
+                          'inputs': {os.path.basename(p): _sha256(p)
+                                     for p in (a.reading, a.csv, a.image_meta, a.caption)
+                                     if os.path.isfile(p)}}
+    summary['evidence'] = {'reading_paths_checked': checked, 'matched': matched,
+                           'match_ratio': (round(matched / checked, 4) if checked else None),
+                           'axes': len(axes), 'series': len(series),
+                           'csv_rows': len(csv_rows), 'conclusions': len(conclusions),
+                           'grade_distribution': _grade_dist(conclusions),
+                           'blocking_issues': len(issues)}
     with open(os.path.join(a.out, 'reading_summary.json'), 'w', encoding='utf-8') as fh:
         json.dump(summary, fh, ensure_ascii=False, indent=1)
     for iss in issues:

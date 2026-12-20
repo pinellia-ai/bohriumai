@@ -90,6 +90,16 @@ def num_eq(a, b):
         return norm_ws(a) == norm_ws(b)
 
 
+
+def _sha256(p):
+    import hashlib
+    h = hashlib.sha256()
+    with open(p, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--workorder', required=True)
@@ -245,6 +255,32 @@ def main():
                'caption_refs': len(refs), 'gaps_registered': len(gaps),
                'required_image': req_image, 'image_readable': req_image in readable,
                'blocking_issues': len(issues), 'recovery': recovery, 'issues': issues}
+    # ---- 对账三件套：产物绝对路径 + sources 哈希（排除 result.json 自身）----
+    # Agent 组装 result.json 时直接合并这两个键；数字来自本次真实运行。
+    _mine = {'table_reconciliation.csv': os.path.join(a.out, 'table_reconciliation.csv'),
+             'table_gap_summary.json': os.path.join(a.out, 'table_gap_summary.json')}
+    summary['artifacts'] = {k: os.path.abspath(v) for k, v in sorted(_mine.items())
+                            if os.path.isfile(v)}
+    summary['sources'] = {'artifacts': {k: _sha256(v)
+                                        for k, v in sorted(summary['artifacts'].items())
+                                        if os.path.isfile(v)},
+                          'inputs': {os.path.basename(p): _sha256(p)
+                                     for p in (a.workorder, a.tables_dir, a.extracted,
+                                               a.image_meta)
+                                     if os.path.isfile(p)}}
+    _gd = {}
+    for g in gaps:
+        _gd[g.get('reason') or 'unknown'] = _gd.get(g.get('reason') or 'unknown', 0) + 1
+    summary['evidence'] = {'required_tables': len(req_tables),
+                           'extracted_tables': len(ext_tables),
+                           'cells_checked': cells_checked,
+                           'cells_matched': cells_matched,
+                           'cell_match_ratio': (round(cells_matched / cells_checked, 4)
+                                                if cells_checked else None),
+                           'gaps_registered': len(gaps),
+                           'gap_reason_distribution': _gd,
+                           'required_image_readable': req_image in readable,
+                           'blocking_issues': len(issues)}
     with open(os.path.join(a.out, 'table_gap_summary.json'), 'w', encoding='utf-8') as fh:
         json.dump(summary, fh, ensure_ascii=False, indent=1)
     for iss in issues:

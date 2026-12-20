@@ -48,6 +48,15 @@ PRED_PATTERN = re.compile(
     r'increas\w*|decreas\w*|reduc\w*|improv\w*|caus\w*|show\w*|report\w*)', re.I)
 
 
+def _sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def load_json(path):
     try:
         with open(path, encoding='utf-8') as f:
@@ -76,7 +85,12 @@ def main():
     pages = data.get('pages', {})
     if not bindings or not source_text.strip():
         print('EMPTY_INPUT: bindings 或 source_text 为空，不得声称 ALL PASS')
-        json.dump({'status': 'empty_input', 'bindings': len(bindings)},
+        json.dump({'status': 'empty_input', 'bindings': len(bindings),
+                   'artifacts': {}, 'sources': {
+                       'input_evidence_sha256': _sha256(args.evidence) if os.path.isfile(args.evidence) else None},
+                   'evidence': {'bindings': 0, 'assertions_covered': 0,
+                                'unbound_n': 0, 'pass': 0, 'fail': 0,
+                                'blocking_n': 1, 'recovery_n': 0}},
                   open(os.path.join(outdir, 'alignment_summary.json'), 'w'),
                   ensure_ascii=False, indent=2)
         sys.exit(1)
@@ -168,6 +182,23 @@ def main():
                'unbound': unbound, 'pass': n_pass, 'fail': len(rows) - n_pass,
                'blocking': blocking, 'recovery': len(recovery),
                'status_hint': 'success' if blocking == 0 else 'partial'}
+    # 对账三件套：产物哈希 + 输入哈希 + 同源证据摘要（供评测独立复核，不采信自报结论）
+    _prods = {}
+    for _name in sorted(os.listdir(outdir)):
+        _fp = os.path.join(outdir, _name)
+        if _name != 'alignment_summary.json' and os.path.isfile(_fp):
+            _prods[_name] = os.path.abspath(_fp)
+    summary['artifacts'] = _prods
+    summary['sources'] = {
+        'artifacts': {k: _sha256(v) for k, v in sorted(_prods.items())},
+        'input_evidence_sha256': _sha256(args.evidence) if os.path.isfile(args.evidence) else None,
+    }
+    summary['evidence'] = {
+        'bindings': len(bindings), 'assertions_covered': len(bound_np),
+        'unbound_n': len(unbound), 'pass': n_pass, 'fail': len(rows) - n_pass,
+        'locator_verified': sum(1 for r in loc_rows if r[3] == 'OK'),
+        'recovery_n': len(recovery), 'blocking_n': blocking,
+    }
     json.dump(summary, open(os.path.join(outdir, 'alignment_summary.json'), 'w'),
               ensure_ascii=False, indent=2)
     json.dump(recovery, open(os.path.join(outdir, 'trim_suggestions.json'), 'w'),

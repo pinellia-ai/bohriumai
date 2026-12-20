@@ -85,6 +85,13 @@ def main():
         ver['all_pass'] = bool(ok_all) and bool(vb_pass)
         res['verification'] = ver
         res['reconciliation'] = {'checks': len(real), 'all_pass': bool(ok_all)}
+        # evidence 同步刷新（对账后 evidence 才真实；v4 对账三件套）
+        ev = res.get('evidence')
+        ev = dict(ev) if isinstance(ev, dict) else {}
+        ev['reconciliation_checks'] = len(real)
+        ev['reconciliation_all_pass'] = bool(ok_all)
+        ev['verification_all_pass'] = ver.get('all_pass') if isinstance(ver.get('all_pass'), bool) else None
+        res['evidence'] = ev
         if not ok_all:
             res['status'] = 'partial'
         with open(rp, 'w', encoding='utf-8') as fh:

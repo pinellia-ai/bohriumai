@@ -32,6 +32,16 @@ def write_csv(path, header, rows):
         w.writerows(rows)
 
 
+
+def _sha256(p):
+    import hashlib
+    h = hashlib.sha256()
+    with open(p, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--case', required=True)
@@ -190,6 +200,22 @@ def main():
         'src_paras': len(src_paras), 'tgt_paras': len(bilingual), 'merges': len(merges),
         'pass': n_ok, 'blocking': len(issues), 'issues': issues, 'recovery': recovery,
     }
+    # 对账三件套：产物绝对路径 + sources 哈希（排除 result.json 自身）+ evidence 同源统计
+    _mine = {'paragraph_audit.csv': os.path.join(args.out, 'paragraph_audit.csv'),
+             'paragraph_summary.json': os.path.join(args.out, 'paragraph_summary.json')}
+    summary['artifacts'] = {k: os.path.abspath(v) for k, v in sorted(_mine.items())
+                            if os.path.isfile(v)}
+    summary['sources'] = {'artifacts': {k: _sha256(v)
+                                        for k, v in sorted(summary['artifacts'].items())
+                                        if os.path.isfile(v)},
+                          'inputs': {'case.json': _sha256(args.case),
+                                     'translation.json': _sha256(args.translation)}}
+    summary['evidence'] = {'src_paras': len(src_paras), 'tgt_paras': len(bilingual),
+                           'merges': len(merges), 'pass': n_ok,
+                           'coverage': (round(len(bilingual) / len(src_paras), 4)
+                                        if src_paras else None),
+                           'recovery_count': len(recovery),
+                           'blocking': len(issues)}
     with open(os.path.join(args.out, 'paragraph_summary.json'), 'w', encoding='utf-8') as fh:
         json.dump(summary, fh, ensure_ascii=False, indent=1, sort_keys=True)
     print(f'paragraph_alignment_audit: src={len(src_paras)} tgt={len(bilingual)} '

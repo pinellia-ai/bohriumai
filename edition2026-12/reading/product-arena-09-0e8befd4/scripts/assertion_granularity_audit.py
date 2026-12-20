@@ -54,6 +54,15 @@ COND_WORDS = re.compile(r'(在.{0,12}(条件|下|时)|当|仅|只有|only|under|
 UNIVERSAL = re.compile(r'(所有|全部|任何|总是|一律|always|all\s|every|never|无一|任何情况)', re.I)
 
 
+def _sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(65536), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def load_json(path):
     try:
         with open(path, encoding='utf-8') as f:
@@ -158,7 +167,11 @@ def main():
     assertions = data.get('assertions', [])
     if not assertions or not source_text.strip():
         print('EMPTY_INPUT: assertions 或 source_text 为空，不得声称 ALL PASS')
-        json.dump({'status': 'empty_input', 'assertions': len(assertions)},
+        json.dump({'status': 'empty_input', 'assertions': len(assertions),
+                   'artifacts': {}, 'sources': {
+                       'input_assertions_sha256': _sha256(args.assertions) if os.path.isfile(args.assertions) else None},
+                   'evidence': {'assertions': 0, 'pass': 0, 'fail': 0,
+                                'blocking_n': 1, 'recovery_n': 0}},
                   open(os.path.join(outdir, 'granularity_summary.json'), 'w'),
                   ensure_ascii=False, indent=2)
         sys.exit(1)
@@ -185,6 +198,23 @@ def main():
     summary = {'assertions': len(rows), 'pass': n_pass, 'fail': len(rows) - n_pass,
                'blocking': blocking, 'recovery': len(all_recovery),
                'status_hint': 'success' if blocking == 0 else 'partial'}
+    # 对账三件套：产物哈希 + 输入哈希 + 同源证据摘要（供评测独立复核，不采信自报结论）
+    _prods = {}
+    for _name in sorted(os.listdir(outdir)):
+        _fp = os.path.join(outdir, _name)
+        if _name != 'granularity_summary.json' and os.path.isfile(_fp):
+            _prods[_name] = os.path.abspath(_fp)
+    summary['artifacts'] = _prods
+    summary['sources'] = {
+        'artifacts': {k: _sha256(v) for k, v in sorted(_prods.items())},
+        'input_assertions_sha256': _sha256(args.assertions) if os.path.isfile(args.assertions) else None,
+    }
+    summary['evidence'] = {
+        'assertions': len(rows), 'pass': n_pass, 'fail': len(rows) - n_pass,
+        'relation_distribution': {r: sum(1 for a in assertions if str(a.get('relation', '')) == r)
+                                  for r in sorted({str(a.get('relation', '')) for a in assertions})},
+        'recovery_n': len(all_recovery), 'blocking_n': blocking,
+    }
     json.dump(summary, open(os.path.join(outdir, 'granularity_summary.json'), 'w'),
               ensure_ascii=False, indent=2)
     print(f'assertion_granularity_audit: assertions={len(rows)} pass={n_pass} '

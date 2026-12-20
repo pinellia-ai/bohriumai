@@ -164,6 +164,15 @@ def unify_result(result, out_dir, inputs, issues=None, gaps=None,
     cp = os.path.join(out_dir, changes_file)
     result['changes'] = {'file': changes_file if os.path.isfile(cp) else None,
                          'sha256': _sha256_file(cp) if os.path.isfile(cp) else None}
+    # 对账三件套之 evidence：从 result 现有实测字段确定性汇总（评测方不看文件也能对账）
+    vb = result.get('verify_summary') or (result.get('verification') or {}).get('verbatim')
+    result['evidence'] = {
+        'paragraphs_checked': vb.get('paragraphs_checked') if isinstance(vb, dict) else None,
+        'verbatim_rate': vb.get('verbatim_rate') if isinstance(vb, dict) else None,
+        'blocking_issues': vb.get('blocking_issues') if isinstance(vb, dict) else None,
+        'gaps_n': len(result.get('gaps') or []),
+        'artifacts_n': len(result.get('sources', {}).get('artifacts') or []),
+    }
     return result
 
 
@@ -381,6 +390,15 @@ def main():
         ver['all_pass'] = (bad == 0) and bool(rec_pass)
         res['verification'] = ver
         res['verbatim_check'] = summary
+        # evidence 同步刷新（回核后 evidence 才真实；v4 对账三件套）
+        res['evidence'] = {
+            'paragraphs_checked': total,
+            'verbatim_rate': summary['verbatim_rate'],
+            'blocking_n': bad,
+            'verdicts': dict(verdicts),
+            'verification_all_pass': ver.get('all_pass'),
+            'artifacts_n': len((res.get('sources') or {}).get('artifacts') or []),
+        }
         if bad:
             res['status'] = 'partial'
             res.setdefault('uncertainty_notes', []).append(

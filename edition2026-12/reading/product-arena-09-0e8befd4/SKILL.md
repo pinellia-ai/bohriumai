@@ -10,6 +10,30 @@ description: |
 
 # 阅读14｜Nanopublication — 四问可执行审计版 Skill（p5 v1）
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 0. 运行契约（最高优先）
 
 1. **Step 0 必做**：读 `/input/case.json` 的 `output_contract`——result.json 的字段名与嵌套结构**逐字段原样落实**，一个不缺；`case_id` 从 case.json 原样读取，禁止自造。
@@ -37,21 +61,21 @@ description: |
 ### Step 2 断言拆解（assertions.json）
 逐段拆成单一可判断真假的断言：复合句按连接词/谓词拆分并记 `split_from`；条件限定（only when/在…下/at/with）必须进 `qualifiers`；每条配 subject/relation（受控词表）/object/confidence_basis。**先落盘再审计**：
 ```bash
-python3 scripts/assertion_granularity_audit.py --assertions assertions.json --out /app/work
+python3 "$SKILL_DIR/scripts/assertion_granularity_audit.py" --assertions assertions.json --out /app/work
 ```
 产出 granularity_audit.csv / granularity_summary.json / split_suggestions.json。FAIL 项按建议重拆，**不得放宽判据**。
 
 ### Step 3 证据绑定（evidence.json）
 每条断言配最小充分证据：quote 逐字≤400 字符；locator 用真实字符偏移（`source_text.index(quote)` 计算，不手数）；直接证据 kind=direct，推论 kind=indirect + inference_basis 推理链；冲突显式 conflict_with。
 ```bash
-python3 scripts/evidence_alignment_audit.py --evidence evidence.json --assertion-ids <全部np_id逗号分隔> --out /app/work
+python3 "$SKILL_DIR/scripts/evidence_alignment_audit.py" --evidence evidence.json --assertion-ids <全部np_id逗号分隔> --out /app/work
 ```
 产出 alignment_audit.csv / locator_verification.csv / alignment_summary.json / trim_suggestions.json。
 
 ### Step 4 三元组序列化（nanopubs.json）
 assertion/provenance/publication_info 三层组装；元数据只从材料正文/文件名取，metadata_source 三态如实标注；缺失字段 null+missing_reason；同(主,关,客)重复合并记 merge_of。
 ```bash
-python3 scripts/provenance_export_audit.py --nanopubs nanopubs.json --out /app/work
+python3 "$SKILL_DIR/scripts/provenance_export_audit.py" --nanopubs nanopubs.json --out /app/work
 ```
 产出 provenance_audit.csv / export_readability.csv / provenance_summary.json / version_recovery.json。
 
@@ -130,6 +154,7 @@ result.json 顶层必须包含 case.json `output_contract` 的**全部字段**�
 - 单步产物落盘后再进下一步；重复读取同一文件用缓存摘要。
 - 模型请求优先用于断言拆解与推理链写作，机械核验交给脚本。
 - 三器均纯 Python3 标准库（json/csv/re/argparse），无第三方依赖、无网络。
+- v3 对账三件套已下沉脚本（agent 无需手填）：三审计器 summary 自动含 `artifacts`（同目录产物绝对路径映射，排除 summary 自身）+ `sources`（输入与 artifacts 的 SHA256）+ `evidence`（计数/分布/定位核验通过数等同源统计）；空输入分支同样落含三件套的最小产物（status=empty_input，不虚报）。组装 result.json 时合并进顶层即可（§附）。
 
 ## 8. 最小调用示例（示意，非正式结果）
 
@@ -147,3 +172,20 @@ result.json 顶层必须包含 case.json `output_contract` 的**全部字段**�
 - `README.md` — 用途/触发/契约速览/实测记录/缺陷清单/复用/边界
 
 脚本均 UTF-8 Python3 纯标准库；用法与判据以脚本头部 docstring 为准；产物写入 --out 目录后移入 /app/output/。本地实测：正例 6 断言/6 绑定/6 nanopubs 三器全 PASS（18 项检查、11 个对账产物），坏例 4 组全检出（粒度 11/对齐 9/出处 14 blocking，NaN 导出退 2），空输入退 1、坏输入退 2，跨哈希种子 11 产物 SHA256 一致。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
+
+## 附：v4 make_demo 收编实测（2026-12-20，合成演示非正式案例答案）
+
+`scripts/make_demo.py`（收编版，产物走 SELFTEST_OUT/临时目录，包内零
+二进制）：6 断言/6 绑定/6 nanopub + bad/empty 变体。good 三器 rc=0；
+bad 分层（A/E rc=1 全检出，P 坏导出 rc=2）。最小调用示例随包交付。

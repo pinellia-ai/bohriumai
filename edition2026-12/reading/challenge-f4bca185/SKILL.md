@@ -10,6 +10,30 @@ description: |
 
 # Literature Data Cleaner — 文献数据清洗与标准化
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 0. 运行契约（最高优先）
 
 1. **Step 0**：`ls -R /input/` → 读 `/input/case.json`。`output_contract` **逐字段原样落实，一个不缺**；`case_id` 原样复制，禁止自造。
@@ -186,10 +210,30 @@ result.json 顶层含 case.json `output_contract` **全部字段（原样字段�
 
 | 脚本 | 用法 | 产物 |
 |---|---|---|
-| `csv_profile.py` | `python3 scripts/csv_profile.py data.csv [key_column]` | `profile.json` |
-| `dedup_context.py` | `python3 scripts/dedup_context.py cleaned.csv --key substance,metric --context temperature,pressure --source source_ref --value value_std` | `dedup_suggestions.csv` |
-| `roundtrip_check.py` | `python3 scripts/roundtrip_check.py change_log.csv` | `roundtrip.csv` |
-| `numeric_audit.py` | `python3 scripts/numeric_audit.py docA.txt docB.txt` | `numeric_diff.csv` |
-| `reconcile.py` | `python3 scripts/reconcile.py counts.json` | `reconciliation.csv` |
+| `csv_profile.py` | `python3 "$SKILL_DIR/scripts/csv_profile.py" data.csv [key_column]` | `profile.json` |
+| `dedup_context.py` | `python3 "$SKILL_DIR/scripts/dedup_context.py" cleaned.csv --key substance,metric --context temperature,pressure --source source_ref --value value_std` | `dedup_suggestions.csv` |
+| `roundtrip_check.py` | `python3 "$SKILL_DIR/scripts/roundtrip_check.py" change_log.csv` | `roundtrip.csv` |
+| `numeric_audit.py` | `python3 "$SKILL_DIR/scripts/numeric_audit.py" docA.txt docB.txt` | `numeric_diff.csv` |
+| `reconcile.py` | `python3 "$SKILL_DIR/scripts/reconcile.py" counts.json` | `reconciliation.csv` |
 
 产物写当前工作目录后移入 `/app/output/`。用法以脚本头部 docstring 为准。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
+
+## 附：v2 make_demo 收编实测（2026-12-20，合成演示非正式案例答案）
+
+`scripts/make_demo.py`（产物走 SELFTEST_OUT/临时目录，包内零二进制）：
+真实脏数据 8 行（同义列名/GPa↔MPa/科学计数/区间/删失/未知单位/缺值/
+无来源）+ change_log + counts。实测：csv_profile 8 行 7 列；dedup 8 组 +
+CROSS 全登记 distinct_context；roundtrip 4 条全 PASS（x*1000 反算闭合）；
+reconcile sum(parts)=total PASS（counts 为互斥分类，实测修正过一次假
+FAIL）；numeric_audit 3 处单侧如实。最小调用示例随包交付。

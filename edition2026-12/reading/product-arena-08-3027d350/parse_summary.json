@@ -1,0 +1,27 @@
+{
+  "pages": 4,
+  "layout_columns": 1,
+  "text_layer": true,
+  "provenance": "pypdf_visitor_text",
+  "raw_text_fragments": 4,
+  "blocks_total": 4,
+  "merged_lines": 4,
+  "presplit_noise": 0,
+  "kept": 4,
+  "removed": 0,
+  "paragraph_types": {
+    "body": 4
+  },
+  "sections": 0,
+  "table_cells": 0,
+  "tables": 0,
+  "formulas": 0,
+  "chars_extracted": 255,
+  "paragraph_numbering_contiguous": true,
+  "pages_with_text": 4,
+  "pages_without_text": 0,
+  "notes": [
+    "表格由空白网格推断，标注 inferred=whitespace_grid，需人工复核合并单元格",
+    "公式上下标按 Unicode 与 _^ 语法统计，不解读科学含义"
+  ]
+}
