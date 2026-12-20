@@ -22,6 +22,7 @@ R1 清零并把 R 封顶 40。这些都不是"读起来感觉没变"能拿到的
 """
 import re
 import unicodedata
+from difflib import SequenceMatcher
 
 # ------------------------------------------------------------------ 工具
 NUM_RE = re.compile(
@@ -82,17 +83,25 @@ SCOPE_LIMIT = (
 # **方向极性对**：orig 出现一侧、new 出现其反义且原词消失 → 事实方向反转。
 # 只收「结果方向」词，不收研究动作词（开展/完成归 F3）。英文按整词匹配语义
 # 不做词干（higher/lower 是比较级，improved/worsened 是方向动词）。
-DIRECTION_PAIRS = (
-    ('增多', '减少'), ('增加', '减少'), ('上升', '下降'), ('提高', '降低'),
-    ('提升', '下降'), ('升高', '降低'), ('改善', '恶化'), ('延长', '缩短'),
-    ('加快', '减慢'), ('更长', '更短'), ('更强', '更弱'), ('更高', '更低'),
-    ('increase', 'decrease'), ('increased', 'decreased'),
-    ('higher', 'lower'), ('improved', 'worsened'), ('longer', 'shorter'),
+#
+# **v4 极性侧模型**：反义关系按 UP/DOWN 两侧整类成立——orig 的上侧词消失、
+# new 出现**任意下侧词**即报（如 升高→下降，旧版 17 对枚举配不到 → 漏检）；
+# 对称地，同侧词出现 = 方向保留的同义改写（提高→上升），不报。
+UP_SIDE = (
+    '增多', '增加', '上升', '提高', '提升', '升高', '改善', '延长', '加快',
+    '更长', '更强', '更高',
+    'increase', 'increased', 'higher', 'improved', 'longer', 'stronger',
 )
-_ANTONYMS = {}
-for _a, _b in DIRECTION_PAIRS:
-    _ANTONYMS.setdefault(_a, set()).add(_b)
-    _ANTONYMS.setdefault(_b, set()).add(_a)
+DOWN_SIDE = (
+    '减少', '下降', '降低', '恶化', '缩短', '减慢', '减轻', '减弱',
+    '更短', '更弱', '更低',
+    'decrease', 'decreased', 'lower', 'worsened', 'shorter', 'weaker',
+)
+SIDE = {}
+for _w in UP_SIDE:
+    SIDE[_w] = UP_SIDE
+for _w in DOWN_SIDE:
+    SIDE[_w] = DOWN_SIDE
 
 
 # orig 方向词消失、new 改为「无变化」类表述 = 方向被抹平（同样反转事实）。
@@ -105,24 +114,132 @@ NO_CHANGE_MARKERS = (
 )
 
 
-def direction_flip(orig, new):
-    """事实方向反转检测：orig 的方向词在 new 里被换成反义词/无变化表述，
-    且原词消失。
+# **同向词分组 v4**：每个方向词的极性侧。NO_CHANGE 路径只在「new 中
+# 不存在任何未被否定的同侧方向词」时才允许触发——否则「增多→上升，
+# 未见远处转移」会把无关的「未见」当成方向抹平（v3 实测误报 3 处）。
+UP_SIDE = (
+    '增多', '增加', '上升', '提高', '提升', '升高', '改善', '延长', '加快',
+    '更长', '更强', '更高',
+    'increase', 'increased', 'higher', 'improved', 'longer', 'stronger',
+)
+DOWN_SIDE = (
+    '减少', '下降', '降低', '恶化', '缩短', '减慢', '减轻', '减弱',
+    '更短', '更弱', '更低',
+    'decrease', 'decreased', 'lower', 'worsened', 'shorter', 'weaker',
+)
+SIDE = {}
+for _w in UP_SIDE:
+    SIDE[_w] = UP_SIDE
+for _w in DOWN_SIDE:
+    SIDE[_w] = DOWN_SIDE
 
-    返回 ['增多 -> 减少', ...] 形式的可定位线索列表；无反转返回 []。
-    三条件同时成立才报：orig 有 A、A 不在 new、new 出现 antonym(A)
-    或 NO_CHANGE_MARKERS 之一。好改写保留原方向词（原词仍在）不误报
-    （实测：轻润色「出现了显著的增多」→「显著增多」原词仍在 → 无）。
+# **同向词被否定出现 ≈ 方向抹平**：「敏感性提高→未见明显改善」里
+# 改善 出现但被 未见 修饰，不能算方向保留。判定：同句内、目标词向前
+# _NEG_WINDOW 字窗口内出现否定标记（允许夹明显/显著等程度词）。
+_NEG_BEFORE = (
+    '未见明显', '未见显著', '未见', '无明显', '没有明显', '不明显',
+    '未出现', '没有', '无显著',
+    'no significant', 'no obvious', 'no marked', 'not ', 'without ',
+    'no longer',
+)
+_NEG_WINDOW = 8
+
+
+def _has_alive_hit(text, word):
+    """word 是否在 text 中存在**未被否定**的出现：按句切分，逐次出现
+    检查向前 8 字窗口，「未见(明显)改善」「没有明显提高」均判为否定。"""
+    low = (text or '').lower()
+    for clause in re.split(r'[。；！？\n]', low):
+        start = 0
+        while True:
+            i = clause.find(word, start)
+            if i < 0:
+                break
+            win = clause[max(0, i - _NEG_WINDOW):i]
+            if not any(m in win for m in _NEG_BEFORE):
+                return True
+            start = i + len(word)
+    return False
+
+
+# **子句对齐下限**：对齐相似度低于此值视为「改写太狠/无法对齐」，该子句
+# 降级为全文级判定（宁漏不误——文本级误报 2 处实测在案）。
+_ALIGN_MIN = 0.35
+
+
+def _clauses(text):
+    """切成子句：句号/分号/逗号/顿号/冒号/括号边界 + 英文句点。"""
+    return [c for c in re.split(r'[。；，、：！？\n（）()\[\];,.]', text or '')
+            if c.strip()]
+
+
+def _best_pairs(orig, new):
+    """贪心子句对齐：new 每个子句找 orig 中相似度最高的（≥0.35 才成对），
+    orig 子句可复用（合并改写场景）。返回 [(oc, nc, ratio)]。"""
+    ocs, ncs = _clauses(orig), _clauses(new)
+    used, pairs = set(), []
+    for nc in ncs:
+        best, bi = 0.0, -1
+        for i, oc in enumerate(ocs):
+            if i in used:
+                continue
+            r = SequenceMatcher(None, oc, nc).ratio()
+            if r > best:
+                best, bi = r, i
+        if best >= _ALIGN_MIN:
+            used.add(bi)
+            pairs.append((ocs[bi], nc, best))
+    return pairs
+
+
+def direction_flip(orig, new):
+    """事实方向反转检测 v5（极性侧 + 子句对齐）：orig 的方向词在 new 里
+    方向被反转/抹平，且原词消失。
+
+    返回 ['增多 -> 下降', ...] 形式的可定位线索列表；无反转返回 []。
+
+    模型三层：
+    - 极性侧：方向词分 UP/DOWN 两类，整类成立反义关系（升高→下降
+      这类 17 对枚举配不到的组合也能抓）。
+    - 同向存活：同侧词未被否定的出现 = 方向保留（提高→上升 好改写
+      不报）；被否定出现（未见明显改善）= 方向抹平，不豁免。
+    - 子句对齐：方向判定只在**对齐子句对内部**做（「增多→上升，未见
+      远处转移」里 无关子句的「未见」不再误伤）；对齐失败（相似度
+      <0.35）降级全文级判定。
+
+    路径：
+    1. 反义替换：对齐子句内 orig 侧词消失、new 有未被否定的对侧词 → 报。
+    2. 改为无变化表述：对齐子句内 orig 侧词消失、同侧无存活词、
+       NO_CHANGE_MARKERS 命中 → 报。
+    v3→v4 修复：NO_CHANGE 全文级误伤（「未见远处转移」）4 处 FP；
+    v4→v5 修复：文本级极性匹配跨子句交叉误报（增多/下降 双同向改写
+    被报 下降→上升、增多→减轻）。
     """
     flips = []
-    for w, opps in _ANTONYMS.items():
-        if w in orig and w not in new:
-            for o in opps:
-                if o in new:
+    ow, nw = _norm(orig), _norm(new)
+    if not any(w in ow for w in SIDE) and not any(w in nw for w in SIDE):
+        return []
+    pairs = _best_pairs(ow, nw)
+    scope = pairs if pairs else [(ow, nw, 1.0)]
+    for oc, nc, _r in scope:
+        owords = [w for w in SIDE if w in oc]
+        if not owords:
+            continue
+        for w in owords:
+            if w in nc:
+                continue  # 原词保留，好改写
+            side = SIDE[w]
+            other = DOWN_SIDE if side is UP_SIDE else UP_SIDE
+            # 路径 1：对侧词存活出现 = 方向反转
+            for o in other:
+                if o != w and _has_alive_hit(nc, o):
                     flips.append('%s -> %s (反义替换)' % (w, o))
-            for nc in NO_CHANGE_MARKERS:
-                if nc in new:
-                    flips.append('%s -> %s (改为无变化表述)' % (w, nc))
+            # 路径 2：同侧无存活词 + 无变化标记 = 方向抹平
+            alive = [s for s in side if s != w and _has_alive_hit(nc, s)]
+            if not alive:
+                for ncmark in NO_CHANGE_MARKERS:
+                    if ncmark in nc:
+                        flips.append('%s -> %s (改为无变化表述)' % (w, ncmark))
     return sorted(set(flips))
 
 
