@@ -302,6 +302,60 @@ def main(argv):
     status = 'success' if (n_verified == len(targets) and not issues) else (
         'partial' if n_verified else 'failed')
 
+    # 先落盘全部对账产物，再组装 result.json —— artifacts 才能逐个 isfile 自查
+    _md_lines = ['# 逐段替换稿 %s' % (pkg.get('case_id') or ''), '',
+                 '共 %d 段，可直接替换原文对应段落。' % len(replacements), '']
+    for r in replacements:
+        _md_lines += ['## %s（原文段落 %s）' % (r['target_id'], r['para_indices']),
+                      '', r['drop_in_text'], '']
+    with open(os.path.join(out_dir, 'replacements.md'), 'w',
+              encoding='utf-8') as f:
+        f.write('\n'.join(_md_lines) + '\n')
+
+    _cl = ['# 保真核对表 %s' % (pkg.get('case_id') or ''), '',
+           '| 目标 | 核验项 | 状态 | 证据 |', '|---|---|---|---|']
+    for r in rows:
+        if not r.get('checklist'):
+            _cl.append('| %s | — | missing | 未提供改写稿 |' % r['target_id'])
+            continue
+        for c in r['checklist']:
+            ev = json.dumps(c['evidence'], ensure_ascii=False)
+            if len(ev) > 200:
+                ev = ev[:200] + '…'
+            _cl.append('| %s | %s | %s | %s |'
+                       % (r['target_id'], c['item'], c['status'],
+                          ev.replace('|', '\\|')))
+    _cl += ['', '## pending_review项']
+    for u in pending_review:
+        _cl.append('- %s' % json.dumps(u, ensure_ascii=False))
+    with open(os.path.join(out_dir, 'fidelity_checklist.md'), 'w',
+              encoding='utf-8') as f:
+        f.write('\n'.join(_cl) + '\n')
+
+    jdump(os.path.join(out_dir, 'verify_report.json'),
+          {'status': status, 'issues': issues, 'pending_review': pending_review,
+           'scope': scope, 'rows': rows})
+
+    # artifacts（顶层必含）：文件名 → 产物绝对路径；逐个 isfile 自查后写入，
+    # 缺的文件不进映射（诚实登记，不写假路径）；排除 result.json 自身。
+    _prods = {'replacements.md': os.path.join(out_dir, 'replacements.md'),
+              'fidelity_checklist.md': os.path.join(out_dir, 'fidelity_checklist.md'),
+              'verify_report.json': os.path.join(out_dir, 'verify_report.json'),
+              'edit_brief.md': os.path.join(out_dir, 'edit_brief.md'),
+              'rewrite_package.json': pkg_path}
+    artifacts = {k: os.path.abspath(v) for k, v in sorted(_prods.items())
+                 if os.path.isfile(v)}
+
+    # sources：产物 sha256 哈希表（排除 result.json 自身，防残留哈希自回收污染）
+    sources = {'artifacts': {k: sha256(v) for k, v in sorted(artifacts.items())},
+               'input_docx_sha256': sha256(src) if src else None}
+
+    # evidence 同源统计摘要：数字全部来自本次真实运行，评审不看文件也能对账
+    _dist = {}
+    for r in rows:
+        for c in (r.get('checklist') or []):
+            _dist[c['status']] = _dist.get(c['status'], 0) + 1
+
     res = {
         'case_id': pkg.get('case_id'),
         'status': status,
@@ -340,7 +394,17 @@ def main(argv):
              'case_specific_instruction':
                  (pkg.get('directives') or {}).get('case_specific_instruction'),
              'constraints': (pkg.get('directives') or {}).get('constraints')},
+            # 同源统计摘要：与产物同源的关键计数，评审不看文件也能对账
+            {'kind': 'summary_stats',
+             'targets': len(targets), 'verified': n_verified,
+             'clean': n_clean, 'major_error_targets': major_err,
+             'issues': len(issues),
+             'issue_codes': sorted({i['code'] for i in issues}),
+             'checklist_status_distribution': _dist,
+             'edit_scope_pass': bool(scope['pass']) if scope else None},
         ],
+        'artifacts': artifacts,
+        'sources': sources,
         'uncertainties': pending_review + [
             {'kind': 'semantic_judgement_not_programmatic',
              'note': '表达是否真正改善、论断力度是否实质变化、'
@@ -354,41 +418,6 @@ def main(argv):
     }
     res['result_path'] = os.path.abspath(os.path.join(out_dir, 'result.json'))
     jdump(res['result_path'], res)
-
-    # 可直接粘贴的替换稿
-    lines = ['# 逐段替换稿 %s' % (pkg.get('case_id') or ''), '',
-             '共 %d 段，可直接替换原文对应段落。' % len(replacements), '']
-    for r in replacements:
-        lines += ['## %s（原文段落 %s）' % (r['target_id'], r['para_indices']),
-                  '', r['drop_in_text'], '']
-    with open(os.path.join(out_dir, 'replacements.md'), 'w',
-              encoding='utf-8') as f:
-        f.write('\n'.join(lines) + '\n')
-
-    # 保真核对表（人读）
-    cl = ['# 保真核对表 %s' % (pkg.get('case_id') or ''), '',
-          '| 目标 | 核验项 | 状态 | 证据 |', '|---|---|---|---|']
-    for r in rows:
-        if not r.get('checklist'):
-            cl.append('| %s | — | missing | 未提供改写稿 |' % r['target_id'])
-            continue
-        for c in r['checklist']:
-            ev = json.dumps(c['evidence'], ensure_ascii=False)
-            if len(ev) > 200:
-                ev = ev[:200] + '…'
-            cl.append('| %s | %s | %s | %s |'
-                      % (r['target_id'], c['item'], c['status'],
-                         ev.replace('|', '\\|')))
-    cl += ['', '## pending_review项']
-    for u in pending_review:
-        cl.append('- %s' % json.dumps(u, ensure_ascii=False))
-    with open(os.path.join(out_dir, 'fidelity_checklist.md'), 'w',
-              encoding='utf-8') as f:
-        f.write('\n'.join(cl) + '\n')
-
-    jdump(os.path.join(out_dir, 'verify_report.json'),
-          {'status': status, 'issues': issues, 'pending_review': pending_review,
-           'scope': scope, 'rows': rows})
 
     print('VERIFY %s | targets=%d verified=%d clean=%d major_errors=%s'
           % (status, len(targets), n_verified, n_clean, major_err or 'none'))

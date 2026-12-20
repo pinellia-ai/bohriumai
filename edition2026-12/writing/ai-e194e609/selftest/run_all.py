@@ -34,6 +34,8 @@ def main():
     a = ap.parse_args()
     work = a.workdir or tempfile.mkdtemp(prefix='b4_selftest_')
     os.makedirs(work, exist_ok=True)
+    # docx 一律落在工作区（不回写提交包）：make_demo.py 读 SELFTEST_OUT
+    os.environ['SELFTEST_OUT'] = work
 
     for fn in ('make_demo.py', 'regression_test.py', 'invariance_test.py',
                'apply_test.py'):

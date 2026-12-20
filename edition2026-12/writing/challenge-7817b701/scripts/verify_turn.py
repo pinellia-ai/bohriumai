@@ -84,12 +84,14 @@ def unauthorized_paragraphs(full_text, object_ids):
     """
     if not object_ids or not (full_text or '').strip():
         return ''
-    blocks = re.split(r'(?m)^(?=P\d{1,3}\s)', full_text)
+    # 「P01: 」冒号形态与「P01 」空白形态都识别（实测：冒号形态下旧正则
+    # (?=P\d{1,3}\s) 切不开，授权外段落为空 → P02 被改字漏检）
+    blocks = re.split(r'(?m)^(?=P\d{1,3}[\s:：])', full_text)
     out = []
     for b in blocks:
-        m = re.match(r'(P\d{1,3})\s', b)
+        m = re.match(r'(P\d{1,3})[\s:：]', b)
         if m and m.group(1) not in object_ids:
-            out.append(re.sub(r'^P\d{1,3}\s*', '', b).strip())
+            out.append(re.sub(r'^P\d{1,3}[\s:：]*', '', b).strip())
     if out:
         return '\n\n'.join(out)
     paras = [p.strip() for p in re.split(r'\n\s*\n', full_text) if p.strip()]
@@ -218,13 +220,13 @@ def narrow_to_objects(src_text, object_ids):
     """
     if not object_ids or not src_text.strip():
         return src_text, None
-    # 形态一：正文里以 P01/P02 行首标号分段
-    blocks = re.split(r'(?m)^(?=P\d{1,3}\s)', src_text)
+    # 形态一：正文里以 P01/P02 行首标号分段（「P01 」与「P01: 」都认）
+    blocks = re.split(r'(?m)^(?=P\d{1,3}[\s:：])', src_text)
     picked = []
     for b in blocks:
-        m = re.match(r'(P\d{1,3})\s', b)
+        m = re.match(r'(P\d{1,3})[\s:：]', b)
         if m and m.group(1) in object_ids:
-            picked.append(re.sub(r'^P\d{1,3}\s*', '', b).strip())
+            picked.append(re.sub(r'^P\d{1,3}[\s:：]*', '', b).strip())
     if picked:
         return '\n\n'.join(picked), 'paragraph_labels'
     # 形态二：空行分段，按序号取（P02 → 第 2 段）

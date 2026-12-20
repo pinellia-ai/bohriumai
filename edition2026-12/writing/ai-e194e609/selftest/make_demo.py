@@ -242,14 +242,31 @@ PAIRS = [
 ]
 
 
+def out_dir():
+    """docx 输出目录：SELFTEST_OUT 优先，默认系统临时目录。
+
+    为什么不写脚本目录：本文件随提交包分发，写自身目录会把手写 docx
+    （二进制）混进提交包 —— 题面「提交包内只有文本文件」红线，实测
+    44dab433 曾因包内生成物修包。run_all.py 会设 SELFTEST_OUT 指向
+    它的工作区。
+    """
+    d = os.environ.get('SELFTEST_OUT')
+    if not d:
+        import tempfile
+        d = tempfile.mkdtemp(prefix='e194_selftest_')
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
 def main():
+    outd = out_dir()
     made = []
     for name, mode, prot in [('manuscript.docx', 'highlight', False),
                              ('manuscript_shd.docx', 'shd', False),
                              ('manuscript_nohl.docx', 'none', False),
                              ('manuscript_protected.docx', 'highlight', True)]:
         b, c = build_body(mode)
-        p = os.path.join(HERE, name)
+        p = os.path.join(outd, name)
         write_docx(p, b, c, protection=prot)
         made.append(p)
     # 英文稿（C03 形态）
@@ -285,20 +302,20 @@ def main():
             m = re.match(r'^(E\d{2}) (.*)$', text)
             rs.append(para([run(m.group(1) + ' '),
                             run(m.group(2), hl='yellow')]))
-    p = os.path.join(HERE, 'manuscript_en.docx')
+    p = os.path.join(outd, 'manuscript_en.docx')
     write_docx(p, ''.join(rs),
                [('1', 'editor', 'E03 scope: keep the bounded claim; '
                                 'do not generalise beyond the sample.')])
     made.append(p)
     # 坏输入
-    p = os.path.join(HERE, 'not_a_docx.docx')
+    p = os.path.join(outd, 'not_a_docx.docx')
     open(p, 'wb').write(b'this is plain text, not a zip')
     made.append(p)
     b, c = build_body('highlight')
-    p = os.path.join(HERE, 'manuscript_notargets.docx')
+    p = os.path.join(outd, 'manuscript_notargets.docx')
     write_docx(p, re.sub(r'E\d{2} ', '', b), [])
     made.append(p)
-    p = os.path.join(HERE, 'empty.docx')
+    p = os.path.join(outd, 'empty.docx')
     write_docx(p, '', [])
     made.append(p)
     for m in made:

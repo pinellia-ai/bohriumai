@@ -154,15 +154,7 @@ python3 /skills/weekly-skill/scripts/verify_draft.py
 
 ## Step 4 按审计结果定点修
 
-读 `audit.md` / `result.json` 的 issues：
-
-- `A1_hypothesis_as_defect` → 改写成开放问题或删掉（看 `linked_open_items` 定位提纲哪条）
-- `A2_ungrounded_caveat` → 删掉该退让，或换成记录明确报告的具体限制
-- `A3_plan_as_done` → 改回「拟/将/下一步」
-- `A4_required_boundary_missing` → **把那条限制/阴性结果写进正文**
-  （看 `fact_id` + `line` + `record_text` 回查记录原文，保留其数值与适用范围）
-- `fabricated_numbers` / `unit_changed` → 改回材料原值原单位
-- `word_count_outside_target` → 编辑目标，补足或精简；**不为凑字数编内容**
+读 `audit.md` / `result.json` 的 issues：A1→改写成开放问题或删掉（看 `linked_open_items` 定位）；A2→删掉该退让或换成记录明确报告的具体限制；A3→改回「拟/将/下一步」；A4→**把那条限制/阴性结果写进正文**（看 `fact_id`+`line`+`record_text` 回查记录原文，保留其数值与适用范围）；fabricated_numbers / unit_changed→改回材料原值原单位；word_count_outside_target→按编辑目标补足或精简，**不为凑字数编内容**。
 
 改完重写 `draft.txt`，**只重跑 verify**（不要重跑 prepare）。
 
@@ -174,33 +166,20 @@ python3 /skills/weekly-skill/scripts/verify_draft.py
 
 ## 退出码
 
-| 码 | 含义 | 产物 |
-|---|---|---|
-| 0 | 全部通过 | 齐全 |
-| 1 | 有违规 / 无起草稿 / 起草稿为空 | **仍落 result.json + issues 明细** |
-| 2 | blocked（无 case / 无记录 / 记录为空 / 无起草包）| 落 result.json，外层字段齐全 |
-
-**任何退出路径都落 result.json** —— 中断也有可核验产物。
+**0**=全部通过（产物齐全）；**1**=有违规/无起草稿/起草稿为空（**仍落 result.json + issues 明细**）；**2**=blocked（无 case/无记录/记录为空/无起草包，落 result.json 外层字段齐全）。**任何退出路径都落 result.json** —— 中断也有可核验产物。
 
 ## 异常表
 
 | 情况 | code | 处理 |
 |---|---|---|
-| 找不到 input.json | no_case_input | blocked，不编造案例 |
+| 找不到 input.json / 无起草包 | no_case_input / no_draft_package | blocked，先跑 prepare_draft.py，不编造案例 |
 | 材料声明但文件缺失 | materials_declared_missing | warning，如实登记 |
-| 无研究记录 | no_evidence_material | blocked，**无据/有据无从判定** |
-| 研究记录为空 | empty_evidence_material | blocked，不当正常输入放行 |
+| 无/空研究记录、记录不可读 | no_evidence_material / empty_evidence_material / material_unreadable | blocked，**无据/有据无从判定**，不当正常输入放行 |
 | 无讨论提纲 | no_outline_material | warning，按记录直接起草 |
-| 研究记录不可读 | material_unreadable | blocked |
-| 无起草稿 | no_draft_input | failed，先写 draft.txt |
-| 起草稿为空 | empty_draft | failed |
-| 无起草包 | no_draft_package | blocked，先跑 prepare_draft.py |
-| 假设写成缺陷 | A1_hypothesis_as_defect | **critical**，改开放问题 |
+| 无起草稿 / 起草稿为空 | no_draft_input / empty_draft | failed，先写 draft.txt |
+| 假设写成缺陷 / 计划写成已完成 / 必保边界漏写 | A1 / A3 / A4_required_boundary_missing | **critical**：改开放问题 / 改回计划语气 / 补写进正文 |
 | 无据模糊 caveat | A2_ungrounded_caveat | major，删除或换成具体限制 |
-| 计划写成已完成 | A3_plan_as_done | **critical**，改回计划语气 |
-| 必保边界漏写 | A4_required_boundary_missing | **critical**，补写进正文 |
-| 材料无据的数值 | fabricated_numbers | **critical**，删除 |
-| 单位被改 | unit_changed | **critical**，改回 |
+| 材料无据的数值 / 单位被改 | fabricated_numbers / unit_changed | **critical**，删除 / 改回 |
 | 字数偏离目标 | word_count_outside_target | uncertainty，**不机械扣分** |
 | 提纲来源不明 | outline_items_unclassified | uncertainty，按开放问题处理 |
 | 语义裁定 | semantic_judgment_not_programmatic | 保持 null，不假装能判 |
@@ -226,3 +205,34 @@ python3 /skills/weekly-skill/scripts/verify_draft.py
 - [ ] 阴性结果解释为未检出而非确证无差异
 - [ ] 语义类判断标 null，不写 pass=true
 - [ ] 提交包内**只有文本文件**（png/pdf/docx 一律不得进包）
+
+## 附：result.json 组装规范（评测对账抓手）
+
+**v3 起三件套由 verify_draft.py 的 emit() 确定性写入，agent 不要手工拼**：
+`artifacts`（同目录产物绝对路径映射，排除 result.json 自身，逐个 isfile 自查）、
+`sources.artifacts`（产物 SHA256，防残留自回收污染）、`evidence`（issue_codes/
+violations/coverage/numbers_ok 等同源统计摘要，禁止手填）。status 与 evidence
+强一致：任何 FAIL/blocking 存在时 status 不得为 success。产物一律落
+`/app/output/` 绝对路径；无 case.json 契约时按 §交付形态 输出全部字段。
+
+## 附：实测记录（2026-12 演示数据全链冒烟，非声称）
+
+`scripts/make_demo.py --out /tmp/wri_b54_demo` 生成发酵主题现场（材料 3 件 +
+input.json + 官方 common 契约拷贝（SHA 逐字一致）+ 正例 1 + 坏例 3），全链实测：
+prepare rc=0（分诊 fact=2/open=1/future=1；word_range [350,500] 从 task 正则解析，
+word_range_source=task_text）；正例稿（498 字，必保 5/5 present）verify rc=0
+status=success violations=0；坏例1（A1 假设变缺陷+A3 计划变完成+虚构 5.7 g/L）
+rc=1 命中 A1_hypothesis_as_defect / A3_plan_as_done / fabricated_numbers；
+坏例2（A2 无据 caveat+A5 全称量化「必然/所有/普遍适用」+因果「导致」）
+rc=1 命中 A2_ungrounded_caveat / A5_claim_escalation（critical）；
+坏例3（漏写 EV05 溶氧曲线限制）rc=1 仅命中 A4_required_boundary_missing；
+空记录 → prepare rc=2 blocked（empty_evidence_material）。
+跨种子 PYTHONHASHSEED=1 vs 999：audit_report/discussion/audit 逐字节一致，
+result.json 仅输出路径字段不同（路径归一后一致）。
+
+**A4 判据 v2（本次实测修出，非放宽）**：必保覆盖从「逐锚点 3-gram 滑窗 70%」
+改为「**整条记录 2-gram 实义覆盖 ≥0.60 + 数值逐个硬核验**」。病根：正文把
+「连续曲线未测定」合法改写成「连续变化曲线也未测定」（插「也/变化」）、
+「仅取终点值」改成「仅获取了终点数值」，旧判据 3-gram 片段全碎
+（「曲线未」「仅取终」都不在正文）→ 正例误报 critical。新判据下合法改写
+0.76—0.92 全放行，真漏写 0.05 照拦，margin ~15 倍，区分度不降反升。

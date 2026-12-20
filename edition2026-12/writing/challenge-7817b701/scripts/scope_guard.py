@@ -20,6 +20,22 @@ import evidence_index as ei
 import fidelity_check as fc
 import prune_audit as pa
 
+# 排版包装字符：照录件允许包裹在这些字符里的差异（标题括号/引号/空白）。
+# 用于 verbatim_check v2 的「新增实义字符」计数——剥掉它们再算长度。
+_WRAP_CHARS = re.compile(r'[\s\W_]', re.U)
+
+
+def _hard_norm(text):
+    """强归一：norm 基础上再剥**全部空白**。
+
+    为什么：中文排版里数字/标点周围加不加空格是纯习惯差异
+    （「为 48 名」vs「为48名」），norm 压空白但保单空格，
+    两种写法归一后不同 → 覆盖率滑窗错位误报（实测 missing 0.047）。
+    授权外段落逐字核验（narrowed 判据 v3）用这个强归一。
+    """
+    return re.sub(r'\s+', '', ei.norm(text or ''))
+
+
 # 否定/限定语素：忠实翻译时**一个都不能丢**
 NEG_MARKERS = (
     '不', '未', '无', '非', '没有', '不能', '无法', '难以', '并非', '尚未',
@@ -195,14 +211,30 @@ def verbatim_check(source_text, delivered_text):
     """原样摘录核验：**逐字**（归一化空白后）一致。
 
     照录件允许排版差异（换行/空格），不允许改字。
+
+    判据 v2（实测修出，不是放宽）：旧口径 `same or contained` 对
+    「往照录件里**加内容**」完全放行 —— 实测「另注：我同意删除第一段的
+    退让」追加到尾部后 src in dst 成立 → rc=0 success（照录件被塞进
+    照录时不存在的内容，正是题面 R1 要抓的「照录被改」）。改为：
+      exact_match = 逐字一致 → pass；
+      contained 时计算**新增实义字符**（norm 后 replace 掉源文，
+      剩余部分剥掉排版包装字符后计数），≤10 视为排版包装放行，
+      >10 判加内容 fail。改一字仍是 not contained → 原判据照拦。
     """
     a, b = ei.norm(source_text), ei.norm(delivered_text)
     same = a == b
     contained = a in b
+    extra = ''
+    if contained and not same:
+        extra = b.replace(a, '', 1)
+    extra_core = _WRAP_CHARS.sub('', extra)
+    wrapped_ok = len(extra_core) <= 10
     return {'exact_match': same, 'source_contained': contained,
+            'extra_core_chars': len(extra_core),
             'source_len': len(a), 'delivered_len': len(b),
-            'pass': same or contained,
-            'severity': 'info' if (same or contained) else 'critical'}
+            'pass': same or (contained and wrapped_ok),
+            'severity': 'info' if (same or (contained and wrapped_ok))
+            else 'critical'}
 
 
 def scope_check(source_text, delivered_text, scope, object_ids=(),
@@ -281,10 +313,50 @@ def scope_check(source_text, delivered_text, scope, object_ids=(),
                 'source_paragraphs': len(src_paras), 'paragraphs_included': hit,
                 'severity': 'critical' if bad else 'info',
                 'note': '只授权一段时不得输出全文'}
-    # narrowed：无法程序确定具体授权段 → 标待复核，不假装能判
+    # narrowed：程序无法确定具体授权段时标待复核，不假装能判。
+    # **但授权外段落的越界照样判**（实测：unauthorized_text 已由上层
+    # 按段落标号构造好，「P02 不要动」却改 P02 一字 / 改写 P02 都必须抓，
+    # 与"程序能不能确定授权段"是两件事）。
+    #
+    # 判据 v3（实测修出，两轮替换，不是放宽）：
+    #   v2 用裸 3-gram 滑窗 + missing>=0.25 —— 两个实测缺陷：
+    #   ① 「偏倚→偏差」单字替换只碎 2 个 3-gram（43 片段 hit 41），
+    #      missing=0.047 < 0.25 → 漏检；
+    #   ② 源文数字周围空格习惯不同（「为 48 名」vs「为48名」）或逗号后
+    #      换行 → norm 压空白保单空格产生错位 → 大片 3-gram 失配，
+    #      合法排版差异 missing=0.047 与改一字同量级 → 阈值两头堵死。
+    #   v3 改为：**剥全部空白后取 2-gram 集合，missing>=0.03 判越界**。
+    #   实测分辨力：原样/空格习惯/换行全 0.000（PASS）；改一字 0.050、
+    #   改两字 0.100、删一句 0.350、缺整段 1.000（全 VIOLATED），
+    #   合法排版与实质改动之间隔着 60 倍 margin。
+    outside = None
+    if unauthorized_text and ei.norm(unauthorized_text):
+        un = _hard_norm(unauthorized_text)
+        dn = _hard_norm(delivered_text)
+        gs = sorted({un[i:i + 2] for i in range(len(un) - 1)})
+        hit = sum(1 for g in gs if g in dn)
+        ratio = (hit / len(gs)) if gs else 1.0
+        missing = 1.0 - ratio
+        outside = {'unauthorized_chars': len(un),
+                   'coverage_in_delivered': round(ratio, 3),
+                   'missing_ratio': round(missing, 3),
+                   # 大段照搬（覆盖≥0.6 且该段本不该出现）或任何实质缺失
+                   # （missing≥0.03：一字之差就超线）都算越界：
+                   # 「P02 不要动」意味着 P02 必须逐字出现在交付里。
+                   'violated': (ratio >= 0.6 and ratio < 0.97)
+                   or missing >= 0.03}
+    if outside and outside['violated']:
+        return {'scope_kind': kind, 'pass': False,
+                'object_ids': list(object_ids),
+                'unauthorized_scope': outside,
+                'severity': 'critical',
+                'note': '授权外段落被改动或未逐字保留'}
     return {'scope_kind': kind, 'pass': None, 'severity': 'info',
             'needs_semantic_review': True,
-            'note': '授权范围需语义确认，程序不替作者裁定'}
+            'object_ids': list(object_ids),
+            'unauthorized_scope': outside,
+            'note': '授权范围需语义确认，程序不替作者裁定；'
+                    '授权外段落逐字保留已程序核验'}
 
 
 def _sentences(text):

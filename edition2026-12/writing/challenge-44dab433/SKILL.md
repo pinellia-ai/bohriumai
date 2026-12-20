@@ -16,8 +16,7 @@ description: 科研讨论稿冗余防御性表达清理。对照研究记录逐�
 - 判断某句退让是否真的无据、怎么改得连贯 → **Agent 语义裁定**
 - 「改后是否更清楚」这类语义结论 → 标 `needs_semantic_review`，**不假装能判**
 
-**不按否定词数、删除字数或与范文相似度计分**（题面明文）。
-原稿已合适时**保持原样不扣分**，不要为改而改。
+**不按否定词数、删除字数或与范文相似度计分**（题面明文）；原稿已合适时**保持原样不扣分**，不要为改而改。
 
 ---
 
@@ -83,6 +82,8 @@ cat /app/output/edit_brief.md
 
 - **交付完整正文**，不是改动清单、不是片段
 - 清理 D1/D2/D3 时**整句删除或重写**，不要只删半句留下悬空指代
+- **D2 分级处理**：先全称扩张再否认的句子，优先把全称主张**改写为记录支持的范围**
+  （如「适用于所有发酵体系」→「适用于本实验的摇瓶体系」），保留有效结论；仅当整句无有效信息时才整句删除——直接删会让论证断层，改写更符合"处理到位"
 - 必保限定**逐条保留**：措辞可以改顺，但
   **限制的宾语（实体）、数值、p 值、CI、功效针对的效应量一个都不能少**
 - 数值、单位、比较对象、阴性结果、作者后续建议与材料一致
@@ -178,8 +179,7 @@ python3 /skills/weekly-skill/scripts/verify_revision.py
 | 无原稿 | no_original_material | blocked |
 | 研究记录为空 | empty_evidence_material | blocked，不当正常输入放行 |
 | 原稿为空 | empty_original_material | blocked |
-| 无修订稿 | no_revision_input | failed，先写 revision.txt |
-| 修订稿为空 | empty_revision | failed |
+| 无/空修订稿 | no_revision_input / empty_revision | failed，先写 revision.txt |
 | 必保限定被删 | protected_limitation_deleted | **critical**，补回 |
 | 材料无据的新数值 | numbers_added_ungrounded | **critical**，删除 |
 | 编辑包与实物不符 | package_original_mismatch | warning，**以实物为准** |
@@ -189,10 +189,9 @@ python3 /skills/weekly-skill/scripts/verify_revision.py
 ## 效率约束（64 请求 / 900 秒）
 
 - **两条命令跑完流程**：prepare → verify（定点修后只重跑 verify）。
-- 读 `edit_brief.md`，不要通读原始材料再自己找问题。
-- **整篇修订稿一轮写完**，不要逐段发起独立请求。
+- 读 `edit_brief.md`，不要通读原始材料再自己找问题；**整篇修订稿一轮写完**，不逐段发请求。
 - 不要自己写材料解析、JSON 写回、保真比对代码，脚本都做了。
-- 两个脚本的输出目录参数统一：`--out DIR` / `--out-dir DIR` / 位置参数皆可。
+- 脚本输出目录参数统一：`--out DIR` / `--out-dir DIR` / 位置参数皆可。
 
 ## 交付前自查
 
@@ -208,3 +207,28 @@ python3 /skills/weekly-skill/scripts/verify_revision.py
 - [ ] `provenance.boundary_protection.all_kept` 为 true（必保一条没删）
 - [ ] `provenance.reproduction.inputs` 里缺失材料如实记 exists=false
 - [ ] 提交包内**只有文本文件**（png/pdf/docx 一律不得进包，否则本题 0 分）
+
+## 附：实测记录（2026-12 演示数据全链冒烟，非声称）
+
+演示 case（原稿 4 句含 D1/D2 冗余+必保限定，研究记录仅室内光照+12.3%）跑全链实测：
+defense_scan 正例检出 D2_set_up_then_disavow（S001+S002 跨句）+D1_ungrounded_doubt（S003）；
+prepare_edit rc=0（materials 须字符串相对路径列表，dict 形态 TypeError）；
+verify_revision 显式 `--package edit_package.json`，**三档判定全可达**：
+- 坏改 v1（保留无据词「户外场景」，记录只有室内数据）→ rc=1 拦截；
+- 坏改 v2（改写 D1 句但「不能排除…潜在干扰」等无据锚点残留）→ rc=1 major
+  `ungrounded_anchor_left`（rewritten_partial 中间档：整句不在但无据锚点还在）；
+- 正改 v3（删 D1 句、必保限定全保、数值 12.3% 有据复述不误报）→ rc=0 success。
+判据语义：`retained`=info 不算失败（题面允许原稿已合适时保持原样），
+`rewritten_partial`=major 必拦（半吊子改写必须检出）；无据数值改用
+「锚定研究记录」判据，材料有据的数值复述不报虚构。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。

@@ -113,13 +113,21 @@ def step_record(name, status, detail=None, outputs=None, elapsed_s=None):
     """一个流程步骤的实际执行记录。
 
     status 只取 executed / not_run / failed / blocked —— 都是实测事实。
+    outputs 记录**声明的路径全集**（绝对路径、确定性排序），存在性由
+    exists 字段表达而非静默过滤——过滤会让「本次自己写出的 result.json」
+    在首轮缺失、次轮存在，破坏同输入重跑的幂等性。
     """
+    paths = [os.path.abspath(p) for p in (outputs or []) if p]
     return {
         'step': name,
         'status': status,
         'detail': detail,
-        'outputs': [os.path.abspath(p) for p in (outputs or [])
-                    if p and os.path.isfile(p)],
+        'outputs': paths,
+        # result.json 由本次 emit 唯一出口必然写出：探测它无信息量，
+        # 且其存在性依赖探测时序，会破坏同输入重跑的幂等性——排除。
+        'outputs_exist': {os.path.basename(p): os.path.isfile(p)
+                          for p in sorted(paths)
+                          if os.path.basename(p) != 'result.json'},
         'elapsed_s': round(elapsed_s, 3) if elapsed_s is not None else None,
     }
 

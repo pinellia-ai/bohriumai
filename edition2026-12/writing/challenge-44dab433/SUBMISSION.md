@@ -118,6 +118,20 @@ D3 空泛退让（有态度无具体条件）。
     且与现场 `hashlib` 重算值逐字符相同 —— 证明是**真读文件**，不是抄编辑包里的值。
   - B3 无 `revision.txt` → Step2 记 `not_run`；B4 材料缺失 → `exists=false`、`sha256=null`。
 
+**补充冒烟（2026-12，演示 case 三档修订全链）**：defense_scan 检出
+D2_set_up_then_disavow（S001+S002 跨句）+D1_ungrounded_doubt（S003）；
+prepare_edit rc=0；verify_revision 显式 `--package` 后三档全可达——
+坏改 v1（无据词「户外场景」残留）rc=1、坏改 v2（改写 D1 句但无据锚点
+「不能排除…潜在干扰」残留）rc=1 major `ungrounded_anchor_left`、
+正改 v3（删 D1 句+必保全保+有据数值复述不误报）rc=0 success。
+判据语义核对结论：`retained`=info 不算失败（题面允许保持原样），
+`rewritten_partial`=major 必拦；无据数值判据锚定研究记录而非原稿计数，
+有据数值复述（原稿 2 次→改稿 3 次）不报虚构。
+
+**v3 增补（D2 分级处理指导）**：先全称扩张再否认的句子，SKILL.md 现指导
+Agent 优先把全称主张**改写为记录支持的范围**（保留有效结论），仅当整句无
+有效信息时才整句删除 —— 减少不必要的论证断层，更符合题面「多余表达处理到位」。
+
 **开发中实际修掉的缺陷**（都是先失败再修，不是事后补说）：
 
 1. 五个模式常量被当分支列表逐条编译 → 导入即 `PatternError`。改整体编译 + 导入期断言。

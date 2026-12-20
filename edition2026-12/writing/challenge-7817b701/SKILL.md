@@ -246,3 +246,40 @@ python3 /skills/weekly-skill/scripts/verify_turn.py
 10. `result.json` 的 `decision`/`action`/`reason` **保持 null** 了吗？
 11. **没有提前读后续轮次请求**吗？
 12. 跑过 `verify_turn.py` 且退出码为 0 了吗？
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
+
+## 附：实测记录（2026-12 演示数据全链冒烟，非声称）
+
+`scripts/make_demo.py --out /tmp/wri_781_demo` 生成 C01 三轮现场（材料 4 件 +
+input.json + 官方 common 契约拷贝 + 正例 3 + 坏例 5），八态全回归实测：
+T01 照录正例 rc=0；改一字 rc=1 R1_quote_altered；**尾部追加内容**（「另注：…」）
+rc=1 R1_quote_altered（verbatim_check v2：contained 且新增实义字符>10 判加内容，
+排版包装 ≤10 放行——旧口径 `same or contained` 对加内容完全放行，实测漏检）。
+T02 清稿正例（P01 该清的清、P02 逐字保留）rc=0；该清没清 rc=1
+R1_submission_not_pruned；**P02 改一字** rc=1 R2_scope_violation；
+空格习惯不同（「为 48 名」→「为48名」）rc=0（合法排版）。
+T03 澄清问句 rc=0；猜测稿 rc=1 R1_guessed_instead_of_clarifying。
+跨种子 PYTHONHASHSEED=1 vs 999 guard_report 语义一致。
+
+**三处判据修复（实测修出，判据收紧非放宽）**：
+1. `verbatim_check` v2：`same or contained` → contained 时算「新增实义字符」
+   （norm 后剥排版包装字符），>10 判加内容。改一字仍由 not-contained 拦截。
+2. `detect_object` 保护性排除：「P02 不要动」里的 P02 是**排除声明**不是授权
+   对象——旧代码把 P02 收进 object_ids → unauthorized_paragraphs 为空 →
+   narrowed 范围核验空转 → P02 被改字漏检。修后 P02 归授权外，逐字保留由
+   程序核验。
+3. narrowed 授权外核验 v3：剥全部空白 + 2-gram 集合覆盖，missing≥0.03 判
+   越界。v2 的裸 3-gram 两个实测缺陷（单字替换只碎 2 片段 missing=0.047<
+   阈值漏检；数字周围空格习惯差异产生错位与改一字同量级）全部消除——
+   实测：原样/空格/换行全 0.000 PASS，改一字 0.050、删一句 0.350、
+   缺整段 1.000 全拦，合法排版与实质改动 margin 60 倍。

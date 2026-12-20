@@ -304,6 +304,17 @@ def detect_object(request_text, attachments, history):
     """
     t = request_text or ''
     paras = sorted(set(PARA_PAT.findall(t)))
+    # **保护性排除不是授权对象**（实测：C01 T02「只处理 P01，P02 不要动」
+    # 里 P02 被 PARA_PAT 命中收进 object_ids → unauthorized_paragraphs
+    # 构造为空 → narrowed 范围核验空转 → P02 被改字漏检）。
+    # 「P02 不要动 / 不改 / 保持原样」是**排除**声明：P02 必须逐字保留，
+    # 它属于 unauthorized（授权外），不属于授权对象。
+    protected = set()
+    for m in re.finditer(
+            r'(P\d{1,3})\s*[^，。；,;.]{0,12}?(不要动|不动|不改|不要改|'
+            r'保持原样|原样保留|不要处理|不处理|排除|跳过)', t):
+        protected.add(m.group(1))
+    paras = [p for p in paras if p not in protected]
     vm = VERSION_PAT.search(t)
     hint = None
     if vm:

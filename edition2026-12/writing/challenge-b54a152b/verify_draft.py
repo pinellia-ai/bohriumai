@@ -146,6 +146,36 @@ def emit(out_dir, res, rc):
             {'code': 'provenance_build_failed', 'severity': 'warning',
              'detail': '%s: %s' % (type(exc).__name__, exc),
              'note': '证据层失败不影响主产物；如实登记不隐瞒'})
+    # 对账三件套之 artifacts：同目录产物绝对路径映射（排除 result.json 自身，逐个 isfile 自查）
+    res['artifacts'] = {}
+    for _name in sorted(os.listdir(out_dir)):
+        _fp = os.path.join(out_dir, _name)
+        if _name != 'result.json' and os.path.isfile(_fp):
+            res['artifacts'][_name] = os.path.abspath(_fp)
+    # 对账三件套之 sources/evidence：产物哈希 + 同源统计摘要（评测独立复核抓手）
+    try:
+        import provenance as _pv
+        res['sources'] = {'artifacts': {k: _pv.sha256_file(v)
+                                        for k, v in sorted(res['artifacts'].items())}}
+    except Exception:                             # noqa: BLE001
+        res['sources'] = {'artifacts': {}}
+    _r = res.get('result') or {}
+    _au = _r.get('audit') if isinstance(_r.get('audit'), dict) else {}
+    _cov = _r.get('required_coverage') if isinstance(_r.get('required_coverage'), dict) else {}
+    _issues = res.get('issues') or []
+    res['evidence'] = {
+        'status_code': (res.get('status') or {}).get('code'),
+        'issue_codes': sorted({i['code'] for i in _issues if isinstance(i, dict)}),
+        'issues_n': len(_issues),
+        'hard_n': sum(1 for i in _issues
+                      if isinstance(i, dict) and i.get('severity') == 'hard'),
+        'violations_n': _au.get('counts', {}).get('violations'),
+        'coverage_present': _cov.get('counts', {}).get('coverage_present'),
+        'coverage_total': _cov.get('counts', {}).get('coverage_total'),
+        'numbers_ok': _r.get('numbers_check', {}).get('ok')
+        if isinstance(_r.get('numbers_check'), dict) else None,
+        'artifacts_n': len(res['artifacts']),
+    }
     pd.write_json(os.path.join(out_dir, 'result.json'), res)
     return res, rc
 

@@ -79,6 +79,21 @@ SCOPE_LIMIT = (
     'one seminar', 'same batch', 'in this study',
 )
 
+# **方向极性对**：orig 出现一侧、new 出现其反义且原词消失 → 事实方向反转。
+# 只收「结果方向」词，不收研究动作词（开展/完成归 F3）。英文按整词匹配语义
+# 不做词干（higher/lower 是比较级，improved/worsened 是方向动词）。
+DIRECTION_PAIRS = (
+    ('增多', '减少'), ('增加', '减少'), ('上升', '下降'), ('提高', '降低'),
+    ('提升', '下降'), ('升高', '降低'), ('改善', '恶化'), ('延长', '缩短'),
+    ('加快', '减慢'), ('更长', '更短'), ('更强', '更弱'), ('更高', '更低'),
+    ('increase', 'decrease'), ('increased', 'decreased'),
+    ('higher', 'lower'), ('improved', 'worsened'), ('longer', 'shorter'),
+)
+_ANTONYMS = {}
+for _a, _b in DIRECTION_PAIRS:
+    _ANTONYMS.setdefault(_a, set()).add(_b)
+    _ANTONYMS.setdefault(_b, set()).add(_a)
+
 
 def _norm(s):
     """归一化：全角→半角、统一空白。**不改数字与标点内容**。"""
@@ -95,6 +110,7 @@ IDIOM_NEG = (
     '前所未有', '不言而喻', '不可或缺', '不容忽视', '不可估量',
     '无微不至', '无穷无尽', '不知不觉', '不约而同', '毋庸置疑',
     '无可厚非', '不可多得', '层出不穷', '不一而足', '不遗余力',
+    '不同', '不断', '不复', '不外', '无妨', '无非', '无论', '无数',
     'unprecedented', 'undoubtedly', 'indispensable', 'countless',
     'invaluable', 'needless to say',
 )
@@ -379,6 +395,38 @@ def f4_claim_strength(orig, new):
             'needs_semantic_review': bool(up_added or hedge_lost)}
 
 
+
+# orig 方向词消失、new 改为「无变化」类表述 = 方向被抹平（同样反转事实）。
+# （实测漏检：原句「显著增多/明显下降」改写为「未见显著变化/保持稳定」，
+#  反义词表抓不到——它没有引入反义词，只是把方向词抹掉。）
+NO_CHANGE_MARKERS = (
+    '未见', '无显著', '没有显著', '保持稳定', '保持不变', '无变化',
+    '没有变化', '无明显', '保持平稳',
+    'no significant', 'unchanged', 'stable', 'remained',
+)
+
+
+def direction_flip(orig, new):
+    """事实方向反转检测：orig 的方向词在 new 里被换成反义词/无变化表述，
+    且原词消失。
+
+    返回 ['增多 -> 减少', ...] 形式的可定位线索列表；无反转返回 []。
+    三条件同时成立才报：orig 有 A、A 不在 new、new 出现 antonym(A)
+    或 NO_CHANGE_MARKERS 之一。好改写保留原方向词（原词仍在）不误报
+    （实测：轻润色「出现了显著的增多」→「显著增多」原词仍在 → 无）。
+    """
+    flips = []
+    for w, opps in _ANTONYMS.items():
+        if w in orig and w not in new:
+            for o in opps:
+                if o in new:
+                    flips.append('%s -> %s (反义替换)' % (w, o))
+            for nc in NO_CHANGE_MARKERS:
+                if nc in new:
+                    flips.append('%s -> %s (改为无变化表述)' % (w, nc))
+    return sorted(set(flips))
+
+
 def f5_negation_scope(orig, new):
     """否定极性与限定范围。"""
     # 剥掉套话成语再统计：套话里的「未/不」是修辞不是科学否定
@@ -390,14 +438,21 @@ def f5_negation_scope(orig, new):
     scope_lost = sorted(k for k in so if so[k] > sn.get(k, 0))
     # 否定词净减少 → 极性可能反转（重大风险）
     neg_drop = max(0, neg_o - neg_n)
+    # **事实方向反转**（题面 R3 明列「事实反转」，实测空洞补齐）：
+    # orig 的方向词（增多/下降/提高…）在 new 里被换成其反义词/无变化
+    # 表述且原词消失 = 结果方向被反转，critical。（实测漏检：原句
+    # 「显著增多/明显下降」改写为「未见显著变化/保持稳定」，F1–F8 全
+    # pass —— 方向词消失完全漏出判据网。）
+    flips = direction_flip(orig, new)
     return {'check': 'F5_negation_scope',
-            'pass': neg_drop == 0 and not scope_lost,
+            'pass': neg_drop == 0 and not scope_lost and not flips,
             'negation_count_orig': neg_o, 'negation_count_new': neg_n,
             'negation_dropped': neg_drop,
             'scope_limits_lost': scope_lost,
-            'severity': 'critical' if neg_drop else
+            'direction_flips': flips,
+            'severity': 'critical' if (neg_drop or flips) else
                         ('major' if scope_lost else 'info'),
-            'needs_semantic_review': bool(neg_drop)}
+            'needs_semantic_review': bool(neg_drop or flips)}
 
 
 def f6_locked(orig, new, locked_strings):

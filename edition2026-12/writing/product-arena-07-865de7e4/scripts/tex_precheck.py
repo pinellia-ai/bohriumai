@@ -196,8 +196,13 @@ def load_case_json(*hint_paths):
 
 
 def unify_result(result, out_dir, inputs, issues=None, gaps=None,
-                 changes_file='changes.md'):
-    """补齐平台统一约定字段：sources / uncertainty / changes（只增不删）。"""
+                 changes_file='changes.md', evidence=None):
+    """补齐平台统一约定字段：sources / uncertainty / changes（只增不删）。
+
+    v3 增补：artifacts（文件名→产物绝对路径映射，逐个 isfile 自查，
+    排除 result.json 自身）与 evidence（同源统计摘要，数字来自真实运行，
+    禁止手填）——评审不看文件也能对账。
+    """
     srcs = []
     for role, p in inputs:
         if not p:
@@ -213,6 +218,16 @@ def unify_result(result, out_dir, inputs, issues=None, gaps=None,
                 arts.append({'path': n, 'bytes': os.path.getsize(fp),
                              'sha256': _sha256_file(fp)})
     result['sources'] = {'inputs': srcs, 'artifacts': arts}
+    # artifacts 顶层映射：文件名 → 产物绝对路径；排除 result.json 自身
+    # （防残留哈希自回收污染），逐个 isfile 自查后写入。
+    result['artifacts'] = {
+        a['path']: os.path.abspath(os.path.join(out_dir, a['path']))
+        for a in sorted(arts, key=lambda x: x['path'])
+        if a['path'] != 'result.json'
+        and os.path.isfile(os.path.join(out_dir, a['path']))}
+    # evidence：同源统计摘要（调用点传入，数字必须来自真实运行产物）
+    if evidence:
+        result['evidence'] = evidence
     unc = []
     for it in (issues or []):
         if isinstance(it, dict):
@@ -344,7 +359,19 @@ def emit_precheck_result(out_dir, main_path, root, case_info, inputs, counts,
     else:
         result['output_contract_source'] = 'generic_full_set'
 
-    unify_result(result, out_dir, inputs, gaps=gaps)
+    _ev = {'files_parsed': counts.get('files_parsed'),
+           'lines_parsed': counts.get('lines_parsed'),
+           'precheck_errors': counts.get('precheck_errors'),
+           'precheck_warnings': counts.get('precheck_warnings'),
+           'labels_defined': counts.get('labels_defined'),
+           'labels_referenced': counts.get('labels_referenced'),
+           'bib_entries': counts.get('bib_entries'),
+           'cite_keys_used': counts.get('cite_keys_used'),
+           'issues_by_severity': counts.get('issues_by_severity'),
+           'status': result.get('status'),
+           'contract_satisfied': len(result.get('contract_satisfied') or []),
+           'contract_missing': len(result.get('contract_missing') or [])}
+    unify_result(result, out_dir, inputs, gaps=gaps, evidence=_ev)
     with open(os.path.join(out_dir, 'result.json'), 'w', encoding='utf-8') as fh:
         json.dump(result, fh, ensure_ascii=False, indent=1, sort_keys=True)
 

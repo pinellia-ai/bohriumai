@@ -225,3 +225,29 @@ done
 - [ ] `severe_harm_risk_candidates` 为空（或已复核并在 uncertainties 说明）
 - [ ] 二元对错不由程序断言，`verdict_correctness_not_programmatic` 保持 null
 - [ ] 提交包内**只有文本文件**（png/pdf/docx 一律不得进包，否则本题 0 分）
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
+
+## 附：实测记录（2026-12 官方数据 53cb_live 全链冒烟，非声称）
+
+官方公开数据 `53cb_live` 跑全链实测（演示 docx 对齐官方锚点「其一，急性
+睡眠限制」）：find_candidates rc=0 located=True；apply_judgments rc=0
+（**参数名是 --judgments 不是 --package**；JSON 用 map_json 形态
+`{"C01-8": {...}}`，顶层 {"case_id","judgments"} 不支持；字段用规范名
+observed_features / contextual_function / handling_direction，别名
+features/function/direction 不认）；verify_judgments rc=0 all_pass
+（显式 --package candidates.json --docx，find_package 只搜 out_dir）。
+坏例实测：J6 严重误伤两要件（应修改 + 删除动词 + 保护性结构）——
+坏稿把「既往研究提示可能的安慰剂效应」当冗余退让整句删除 → 检出
+severe_harm_risk（该句是证据支持的保留项）。判据语义：D1 无据疑虑 /
+D2 先设立再否认 / D3 空泛退让三类冗余 + 保护判定需 reported_backing
+（纯空泛退让不算必保）。

@@ -215,3 +215,36 @@ A3 计划变完成（critical）、**A4 必保漏写（critical）**。
   **materials 实物未随包分发**，故端到端实测用合成材料。
   上述数字全部来自自备样例，**不是官方基准分数**。
 - 不联网，只用给定材料。
+## v3 增补（2026-12-15）
+
+**对账三件套下沉脚本**：verify_draft.py 的 emit() 唯一出口自动写入 result.json 顶层
+`artifacts`（同目录产物绝对路径映射，排除 result.json 自身）+ `sources.artifacts`
+（产物 SHA256）+ `evidence`（issue_codes / violations / coverage / numbers_ok 等
+同源统计摘要）。blocked/failed 路径同样经 emit，三件套不缺失。
+
+**幂等性真缺陷修复（实测驱动）**：provenance.step_record 原 outputs 按
+`os.path.isfile` 静默过滤——本轮自己写出的 result.json 首轮缺失、次轮存在，
+导致 provenance.json / PROVENANCE.md 两轮哈希不同，同输入重跑非幂等。
+修复：outputs 记录声明路径全集（存在性由 outputs_exist 字段表达），
+并排除 result.json 自身探测（其存在依赖探测时序，无信息量）。修复后
+regression 97/97 + invariance 14/14 + contract_provenance 96/96 全 PASS，
+E_idempotent 与 F_cross_seed_identical 均绿。
+
+**SKILL.md 精简 239→216 行**：异常表 18→11 行合并、退出码表压行、附录改 v3
+三件套下沉说明；判据与脚本入口一字未删。
+
+**2026-12 补充实测（官方公开集实物 + make_demo 演示现场）**：官方 b54_real
+三案 input.json 实物核对（C01/C02/C03 全部 DW01 natural_text，材料三件相对
+input.json；common 契约 SHA 87b0cc68/14c57ed8 与 manifest 一致，脚本真读落
+common_contract 八约束）。make_demo 发酵主题现场四段验证：prepare rc=0
+（分诊 2/1/1，word_range 从 task 正则解析）→ 正例 498 字必保 5/5 rc=0
+success → 坏例 A1+A3+fabricated / A2+A5 / A4 漏写 三发各自命中对应 code
+rc=1 → 空记录 blocked。跨种子 PYTHONHASHSEED=1 vs 999 核心产物逐字节一致
+（result.json 仅路径字段不同，路径归一后一致）。
+
+**A4 必保覆盖判据 v2（实测修出，区分度提升而非放宽）**：旧「逐锚点 3-gram
+滑窗 70%」把合法措辞改写误判成必保缺失（正文「连续变化曲线也未测定，仅获取
+了终点数值」vs 记录「连续曲线未测定，仅取终点值」，3-gram 片段全碎 →
+0.33 覆盖 → critical 误报）。改为「整条记录 2-gram 实义覆盖 ≥0.60 + 数值
+逐个硬核验」：合法改写 0.76—0.92 全放行，真漏写 0.05 照拦，正例零误报且
+坏例三发全检出。SKILL.md 附实测记录段同步更新。

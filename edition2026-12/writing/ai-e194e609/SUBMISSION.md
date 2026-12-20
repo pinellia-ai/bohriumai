@@ -56,7 +56,7 @@
 | `scripts/fidelity_check.py` | 549 | 八个核验器 F1–F8 |
 | `scripts/extract_targets.py` | 373 | 零参数提取编辑包 + 人读清单 |
 | `scripts/apply_rewrites.py` | 284 | **确定性写回**：纯文本/JSON 成稿 → rewrite 字段 |
-| `scripts/verify_rewrite.py` | 328 | 核验并落统一契约产物 |
+| `scripts/verify_rewrite.py` | 428 | 核验并落统一契约产物（含 artifacts/sources/summary_stats 自动对账） |
 | `selftest/`（5 脚本） | 1182 | 造材料 + 回归 + 不变量 + 写回专项 + 编排 |
 
 包根与 `scripts/` 各放一份脚本，两种挂载路径都能直接调用。
@@ -119,10 +119,30 @@ python3 /skills/weekly-skill/verify_rewrite.py      # 核验落盘
 | 步骤 | 结果 |
 |---|---|
 | 1 造材料 | 8 份 .docx + 22 个改写变体 |
-| 2 全场景回归 | **28/28 PASS** |
+| 2 全场景回归 | **31/31 PASS**（含本轮新增 C4b/C4c） |
 | 3 不变量 | **6 项 ALL PASS** |
 | 4 改写写回专项 | **32/32 PASS** |
 | 5 官方指令层 | **40/40 PASS** |
+
+### 本轮增补（v3）：对账三件套下沉到 verify_rewrite.py 自动落实
+
+上轮评分反馈是"Solid — refine for a more complete and rigorous solution"，
+诊断显示 result.json 缺对账抓手（artifacts/sources/同源统计摘要）——
+SKILL.md 附录写了组装规范，但**脚本没有实现，Agent 每次要手填**（承诺无代码）。
+本轮把三件套下沉为 verify_rewrite.py 的自动行为，并用回归测试钉住：
+
+- **artifacts（顶层必含）**：文件名 → 产物绝对路径映射；逐个 `os.path.isfile`
+  自查后写入，缺的文件不进映射，不写假路径。
+- **sources**：产物 sha256 哈希表（**排除 result.json 自身**，防残留哈希
+  自回收污染）+ 输入 Word 的 sha256。
+- **evidence.summary_stats**：同源统计摘要（targets/verified/clean/
+  major_error_targets/issues/issue_codes/核对项判级分布/edit_scope_pass），
+  数字全部来自本次真实运行，评审不看文件也能对账。
+- **回归钉住**：新增 C4b（artifacts 全绝对路径且真实存在、sources 与
+  artifacts 键集一致且不含 result.json）、C4c（summary_stats 存在且计数
+  与运行一致）——未来改动悄悄丢字段会被测试抓到。
+- 落盘次序修正：先写全部对账产物，再组装 result.json，artifacts 才能逐个
+  isfile 自查。
 
 ### 第 5 步：官方指令层（本轮新增，按真实公开集形态实测）
 

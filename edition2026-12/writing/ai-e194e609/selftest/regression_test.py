@@ -155,6 +155,25 @@ def main():
     check('C4_checklist_traceable',
           all(x.get('target_id') for x in r['fidelity_checklist']) and
           all(x.get('checklist') for x in r['fidelity_checklist']))
+    # C4b artifacts 绝对路径映射 + sources 哈希表（排除 result.json 自身）
+    arts = res.get('artifacts') or {}
+    srcs = res.get('sources') or {}
+    check('C4b_artifacts_abs_paths',
+          arts and all(os.path.isabs(v) and os.path.isfile(v)
+                       for v in arts.values()),
+          str(arts))
+    check('C4b_sources_hash_map',
+          srcs.get('artifacts') and
+          set(srcs['artifacts']) == set(arts) and
+          'result.json' not in srcs['artifacts'] and
+          bool(srcs.get('input_docx_sha256')),
+          str(list(srcs.get('artifacts', {}))))
+    # C4c evidence 含同源统计摘要（数字来自真实运行，可对账）
+    ss = [e for e in res.get('evidence', []) if e.get('kind') == 'summary_stats']
+    check('C4c_evidence_summary_stats',
+          bool(ss) and ss[0].get('targets') == 8 and
+          ss[0].get('verified') == 8,
+          str(ss[:1]))
 
     # C5 坏例：逐段替换成篡改稿，必须检出
     badcases = [(tid, name, N) for tid, O, vs in PAIRS

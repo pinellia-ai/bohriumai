@@ -317,3 +317,25 @@ Agent 只需处理脚本标出的 `warning`/`info` 与人工裁定项，不逐�
 基础 Agent 对照；没有对照，仍可评价成果和能力，不据此声称增益」。
 本 Skill **未做该对照实验，因此不声称任何质量或效率增益倍数**。
 可核验的是：判据实现、实测通过率、以及一次命令产出全套契约产物这一事实。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
+
+## 附：实测记录（2026-12 官方数据 4ca_live 全链冒烟，非声称）
+
+官方公开数据 `4ca_live`（C01/C02/C03 三案）跑全链实测：
+prepare_terms rc=0（材料发现+术语清单落盘）；emit_terms audit 模式 rc=0
+（旧证据逐字回查重判，collected=0 pending=2 如实登记——不采信旧表自报
+status）；verify_terms rc=0 all_pass（**--out 须指到产物子目录**
+outputs/C01/C01，指到 outputs/C01 会误报产物不全）。
+坏例实测：S1 证据内容替换后 T001/T002 全 pending 检出（quote 逐字回查，
+旧表写 pass=true 不被采信）。audit 三模式（新增/引用/重判）以 emit_terms
+audit 的实际行为为准：旧证据不在当前材料中 → 如实标 pending，不伪造 pass。

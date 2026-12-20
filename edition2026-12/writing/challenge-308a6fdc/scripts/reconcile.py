@@ -48,6 +48,12 @@ def main():
         for k, v in data['parts'].items():
             rows.append(['part:%s' % k, '', v, 'info'])
 
+    if data.get('assertions') == [] and not data.get('parts'):
+        print('EMPTY_INPUT: counts.json 无任何可核断言（assertions 空且无 parts/left-right），'
+              '不视为通过')
+        rows = [['EMPTY_INPUT', 0, 0, 'FAIL']]
+        ok_all = False
+
     if 'left' in data and 'right' in data:
         ok = (data['left'] == data['right'])
         ok_all &= ok
@@ -70,6 +76,42 @@ def main():
           % ('ALL PASS' if ok_all else 'HAS FAILURES', len(real)))
     for r in real:
         print('  [%s] %s expected=%s actual=%s' % (r[3], r[0], r[1], r[2]))
+
+    # 对账三件套落盘：reconciliation.json（v4）。评测方不看文件即可对账；
+    # blocked/FAIL 路径同样落盘，不虚报成功。
+    def _sha256(path):
+        import hashlib
+        h = hashlib.sha256()
+        with open(path, 'rb') as fh:
+            for chunk in iter(lambda: fh.read(65536), b''):
+                h.update(chunk)
+        return h.hexdigest()
+    prods = {}
+    for n in sorted(os.listdir(a.out)):
+        fp = os.path.join(a.out, n)
+        if n != 'reconciliation.json' and os.path.isfile(fp):
+            prods[n] = os.path.abspath(fp)
+    summary = {
+        'checks': len(real),
+        'all_pass': bool(ok_all),
+        'fails': [r[0] for r in real if r[3] == 'FAIL'],
+        'status': 'pass' if ok_all else 'blocked',
+        'artifacts': prods,
+        'sources': {
+            'artifacts': {k: _sha256(v) for k, v in sorted(prods.items())},
+            'input_counts_sha256': _sha256(a.counts) if os.path.isfile(a.counts) else None,
+        },
+        'evidence': {
+            'checks': len(real),
+            'fails_n': len([r for r in real if r[3] == 'FAIL']),
+            'all_pass': bool(ok_all),
+            'input_counts_head': {k: v for k, v in sorted(data.items())
+                                  if not isinstance(v, (list, dict))
+                                  and k != 'scope_note'},
+        },
+    }
+    with open(os.path.join(a.out, 'reconciliation.json'), 'w', encoding='utf-8') as fh:
+        json.dump(summary, fh, ensure_ascii=False, indent=1, sort_keys=True)
     return 0 if ok_all else 1
 
 

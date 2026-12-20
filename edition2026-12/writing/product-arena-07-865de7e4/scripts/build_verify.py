@@ -211,8 +211,13 @@ def load_case_json(*hint_paths):
 
 
 def unify_result(result, out_dir, inputs, issues=None, gaps=None,
-                 changes_file='changes.md'):
-    """补齐平台统一约定字段：sources / uncertainty / changes（只增不删）。"""
+                 changes_file='changes.md', evidence=None):
+    """补齐平台统一约定字段：sources / uncertainty / changes（只增不删）。
+
+    v3 增补：artifacts（文件名→产物绝对路径映射，逐个 isfile 自查，
+    排除 result.json 自身）与 evidence（同源统计摘要，数字来自真实运行，
+    禁止手填）——评审不看文件也能对账。
+    """
     srcs = []
     for role, p in inputs:
         if not p:
@@ -228,6 +233,16 @@ def unify_result(result, out_dir, inputs, issues=None, gaps=None,
                 arts.append({'path': n, 'bytes': os.path.getsize(fp),
                              'sha256': _sha256_file(fp)})
     result['sources'] = {'inputs': srcs, 'artifacts': arts}
+    # artifacts 顶层映射：文件名 → 产物绝对路径；排除 result.json 自身
+    # （防残留哈希自回收污染），逐个 isfile 自查后写入。
+    result['artifacts'] = {
+        a['path']: os.path.abspath(os.path.join(out_dir, a['path']))
+        for a in sorted(arts, key=lambda x: x['path'])
+        if a['path'] != 'result.json'
+        and os.path.isfile(os.path.join(out_dir, a['path']))}
+    # evidence：同源统计摘要（调用点传入，数字必须来自真实运行产物）
+    if evidence:
+        result['evidence'] = evidence
     unc = []
     for it in (issues or []):
         if isinstance(it, dict):
@@ -400,10 +415,23 @@ def _merge_build_result(out_dir, main_path, repro, counts, all_errors=None):
                    % repro.get('rebuild_verified'))
     with open(cp, 'w', encoding='utf-8') as fh:
         fh.write(prev.rstrip('\n') + '\n' + '\n'.join(add) + '\n')
+    _ev = {'build_status': repro.get('status'),
+           'engine': repro.get('engine') or counts.get('engine'),
+           'rounds_run': counts.get('rounds_run'), 'errors': counts.get('errors', 0),
+           'converged': bool(repro.get('converged')),
+           'pdf_produced': bool(size1 > 0) if 'size1' in dir() else None,
+           'rebuild_verified': repro.get('rebuild_verified'),
+           'precheck_all_pass': bool(pc_pass), 'reconciliation_all_pass': bool(rc_pass),
+           'verification_all_pass': ver.get('all_pass'),
+           'preview_status': _pv_status,
+           'status': res.get('status'),
+           'contract_satisfied': len(res.get('contract_satisfied') or []),
+           'contract_missing': len(res.get('contract_missing') or [])}
     unify_result(res, out_dir, inputs,
                  gaps=[{'code': 'not_compiled', 'severity': 'warning',
                         'detail': '无 TeX 发行版，未真实编译'}]
-                 if repro.get('status') == 'not_compiled' else None)
+                 if repro.get('status') == 'not_compiled' else None,
+                 evidence=_ev)
     with open(rp, 'w', encoding='utf-8') as fh:
         json.dump(res, fh, ensure_ascii=False, indent=1, sort_keys=True)
 

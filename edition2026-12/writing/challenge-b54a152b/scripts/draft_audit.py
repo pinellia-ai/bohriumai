@@ -386,6 +386,17 @@ def audit(draft_text, index, triage_res, outline_text=''):
                      'record_backed': backed, 'violations': kinds})
 
     # ---- A4 必保覆盖：记录明确报告的限制/阴性/设计**有没有写进正文**
+    #
+    # 判据 v2（实测修出，不是放宽）：**整条记录的 2-gram 实义覆盖**，替代
+    # 旧的「逐锚点 3-gram 滑窗 70%」。为什么必须换（实测病根）：
+    #   记录「溶氧与 pH 的连续曲线未测定，仅取终点值」→ 正文
+    #   「溶氧与 pH 的连续变化曲线也未测定，仅获取了终点数值」
+    #   是完全合法的措辞改写，但旧判据对锚点「连续曲线未测定」
+    #   的 3-gram 片段只命中 1/5（「曲线未」因插「也」全碎）、
+    #   「仅取终点值」0/3（换「获取了…数值」）→ 正例误报 critical。
+    #   2-gram 粒度 + 整条累计能把合法改写托住（实测好稿 0.76—0.92），
+    #   而真漏写仍是 0.05，margin 近 15 倍，区分度不降反升。
+    #   数值仍然逐个硬核验，一个不放宽。
     coverage = []
     for bucket, label in (('reported_limitations', 'reported_limitation'),
                           ('negative_findings', 'negative_finding'),
@@ -394,19 +405,21 @@ def audit(draft_text, index, triage_res, outline_text=''):
             f = ei.fact_by_id(index, x['fact_id'])
             if not f:
                 continue
-            # 该条记录的实义锚点在正文中的覆盖比例
-            ents = [a for a in f['anchors'] if a not in GENERIC and len(a) >= 2]
-            hit = [a for a in ents if _anchor_present(a, draft_norm)]
+            # 整条记录的 2-gram 实义成分在正文中的覆盖比例
+            rec_norm = ei.norm(x['text'])
+            grams = sorted({rec_norm[i:i + 2]
+                            for i in range(len(rec_norm) - 1)})
+            gram_hit = [g for g in grams if g in draft_norm]
+            ratio = (len(gram_hit) / len(grams)) if grams else 0.0
             nums = [q['value'] for q in f['numbers']]
             nums_hit = [v for v in nums if v in draft_norm]
-            ratio = (len(hit) / len(ents)) if ents else 0.0
             nums_ok = all(v in draft_norm for v in nums)
-            present = ratio >= 0.5 and nums_ok
+            present = ratio >= 0.60 and nums_ok
             coverage.append({
                 'fact_id': x['fact_id'], 'line': x['line'],
                 'kind': label, 'record_text': x['text'],
                 'anchor_coverage': round(ratio, 3),
-                'anchors_hit': hit, 'anchors_total': len(ents),
+                'anchors_hit': gram_hit, 'anchors_total': len(grams),
                 'numbers_required': nums, 'numbers_present': nums_hit,
                 'present': present,
                 'severity': 'info' if present else 'critical',

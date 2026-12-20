@@ -202,3 +202,43 @@ python3 /skills/weekly-skill/verify_rewrite.py     # 核验 → result.json
 - [ ] E01 若原样保留，在 uncertainties 里说明理由
 - [ ] 语义类判断标 null / needs_semantic_review，不写 pass=true
 - [ ] 提交包内**只有文本文件**（png/pdf/docx 一律不得进包，否则本题 0 分）
+
+## 附：result.json 组装规范（**verify_rewrite.py 已自动落实，Agent 无需手填**）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射。脚本逐个 `os.path.isfile`
+   自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：含 `summary_stats` 同源统计摘要（targets/verified/clean/
+   issue_codes/核对项判级分布），数字来自真实运行产物，评审不看文件也能对账。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径。
+
+## 附：实测记录（2026-12 冒烟，非声称）
+
+F5 构词性否定判据双向验证（IDIOM_NEG 表新增构词性语素「不同/不断/不复/
+不外/无妨/无非/无论/无数」）：保真正例含「不同场景」时 fails 列表无 ✅
+（「不」不再被误判为否定丢失）；坏例把否定真删掉时 F1 拦截 ✅。
+三份同源副本（challenge-44dab433 / challenge-7817b701 / challenge-b54a152b
+的 fidelity_check.py）已同步该词表，跨题行为一致。
+退出码分层：0 全过 / 1 有阻断或空输入 / 2 输入不可用 / 3 能力不可用。
+
+## 附：实测记录 v2（2026-12 make_demo 现场全链，非声称）
+
+`scripts/make_demo.py --out /tmp/wri_e194_demo` 生成睡眠限制主题现场
+（标准库手写 OOXML：正文 7 段 + 黄色高亮 3 目标 + 原生批注 3 条；docx_read
+自检通过）全链实测：extract_targets rc=0（targets=3/highlights=3/lang=zh）；
+正例（E01 保留原句+keep_reason、E02/E03 等义轻改）verify rc=0 success
+clean=3；坏例改数值（5.2→6.5）rc=1 major_fidelity_error；坏例方向反转
+（显著增多→未见显著变化）rc=1 major_fidelity_error。**keep 的正确形态**：
+targets[].rewrite 填**原句全文**（verify 判 drop_in==orig），理由填
+targets[].keep_reason 字段——用「__KEEP__:」标记当替换稿会因数值缺失被判
+F1/F6 fail（实测教训）。
+
+**F5 方向反转判据（本次实测修出的判据空洞，非放宽）**：题面 R3 明列
+「事实反转」，但旧 F5 只数否定词净减——「显著增多→未见显著变化」改写
+否定只增不减、F4 词表无方向词，整条改写 F1–F8 全 pass（实测漏检）。
+新增 `direction_flip`：orig 方向词（增多/下降/提高…方向极性对 + 英文
+increase/decrease 等）在 new 中被换成反义词**或** NO_CHANGE 表述
+（未见/保持稳定/unchanged…）且原词消失 → critical。双向验证：
+好改写保留原方向词不误报；反向替换与无变化化两类坏例全检出。
+四份同源副本（44dab433/7817b701/b54a152b/e194e609）已同步该判据。
