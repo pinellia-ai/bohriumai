@@ -110,11 +110,26 @@ python3 /skills/weekly-skill/audit_series.py /app/output
 | 步骤 | 结果 |
 |---|---|
 | 1 造材料 | 14 场景：8 正例 + 6 坏例 |
-| 2 全场景回归 | **14/14 PASS** |
+| 2 全场景回归 | **14/14 PASS**（含本轮新增对账三件套断言） |
 | 3 不变量 | **5 项 ALL PASS** |
 | 4 审计器实测 | **34/34 PASS** |
 | 5 零参数发现 | **15/15 PASS** |
 | 6 官方 manifest 层 | **53/53 PASS** |
+
+### 本轮增补（v3）：对账三件套 + uncertainties 下沉到 unify_series.py 自动落实
+
+上轮反馈"Solid — refine for a more complete and rigorous solution"，result.json
+缺评审对账抓手。本轮把三件套下沉为脚本自动行为，并用回归断言钉住（非 blocked
+状态下缺任一项即 FAIL）：
+
+- **artifacts**：文件名 → 产物绝对路径映射（figures/、previews/、style.json、
+  assets_map.json、report.md、series_check.json），逐个 isfile 自查，缺的不进映射。
+- **sources**：产物 sha256 哈希表（**排除 result.json 自身**）+ 输入
+  style/assets_map 的 sha256，防残留哈希自回收污染。
+- **evidence**：同源统计摘要（figures_delivered/previews_delivered/
+  renderer_used/checks 计数/style_unified/content_preserved/retention_tokens），
+  数字全部来自本次真实运行。
+- **uncertainties**：审美质量与语义正确性显式 `value=null`，不写 pass=true。
 
 ### 第 6 步：按官方真实公开集形态实测（本轮新增）
 

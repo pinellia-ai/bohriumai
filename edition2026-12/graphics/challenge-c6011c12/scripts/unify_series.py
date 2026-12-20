@@ -2270,6 +2270,46 @@ def main(argv):
           {'status': res['status'], 'consistency': cons,
            'figures_detail': details, 'checks': checks, 'issues': issues,
            'render': render_report})
+
+    # ---- 对账三件套（评审不看文件也能对账；先落产物再组装 result.json）----
+    # artifacts：文件名 → 产物绝对路径；逐个 isfile 自查后写入，
+    # 缺的不进映射（诚实登记），排除 result.json 自身。
+    _prods = {'report.md': os.path.join(out_dir, 'report.md'),
+              'series_check.json': os.path.join(out_dir, 'series_check.json'),
+              'style.json': sp, 'assets_map.json': ap}
+    for _p in svg_out:
+        _prods['figures/' + os.path.basename(_p)] = _p
+    for _p in png_out:
+        _prods['previews/' + os.path.basename(_p)] = _p
+    res['artifacts'] = {k: os.path.abspath(v)
+                        for k, v in sorted(_prods.items()) if os.path.isfile(v)}
+    # sources：产物 sha256 哈希表（排除 result.json 自身，防残留哈希自回收污染）
+    res['sources'] = {
+        'artifacts': {k: sha256(v) for k, v in sorted(res['artifacts'].items())},
+        'input_style_sha256': sha256(style_path) if style_path else None,
+        'input_assets_map_sha256': sha256(amap_path) if amap_path else None}
+    # evidence：与产物同源的关键统计摘要（数字来自本次真实运行，禁止手填）
+    res['evidence'] = {
+        'figures_total': len(series), 'figures_processed': len(details),
+        'figures_delivered': len(svg_out), 'previews_delivered': len(png_out),
+        'renderer_used': (render_report or {}).get('fallback') or (
+            renderers[0]['name'] if renderers else None),
+        'checks_passed': passed, 'checks_failed': failed,
+        'checks_na': na, 'issues': len(issues),
+        'issue_codes': sorted({i['code'] for i in issues}),
+        'style_unified': cons.get('unified'),
+        'content_preserved': n_pres,
+        'manifest_all_declared_processed':
+            (man_rec or {}).get('all_declared_processed'),
+        'retention_tokens': (retention or {}).get('tokens') or []}
+    # uncertainties：语义类/不可程序判定项显式置 null，不写 pass=true
+    res['uncertainties'] = [
+        {'kind': 'aesthetic_quality', 'value': None,
+         'note': '视觉审美/顶刊风格不自动判定；题面亦不以其为唯一标准'},
+        {'kind': 'semantic_content_correctness', 'value': None,
+         'note': '科学内容语义正确性以结构指纹证明未被篡改，'
+                 '含义层面是否准确需人工/模型复核'}]
+
     jdump(os.path.join(out_dir, 'result.json'), res)
 
     print('G01 %s | figures=%d | unified=%s | preserved=%d/%d | png=%d/%d'
