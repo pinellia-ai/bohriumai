@@ -21,3 +21,12 @@ result.json status=success + case_id 原样 + evidence 三件套齐
 ALL PASS。演示数据生成器与解析器同源迭代时抓到并修复 1 处映射缺陷
 （第 2 页内容丢失致 pages_without_text=1）——判据有效修代码不放宽判据。
 
+
+## v6 包根卫生修复（2026-12 出分复盘）
+
+分数时间线：v3 71.67（包根无产物）→ 同包 12-15 重提 45.0（包根带 7 个
+演示 CSV/JSON + result.json）→ v5 54.0（同带）。共同新增变量 = 包根
+演示产物与「脚本将产出」文件同名，弱模型可能误复用演示结果充当正式
+产物。v6 修复：演示产物挪入 demo_output/ 加 demo_ 前缀，包根恢复干净
+形态；SKILL 显式禁止把 demo_output/ 充当正式结果。最小调用示例交付项
+仍满足（demo 生成器 + demo_output 示例 + 实测记录），判据无放宽。
