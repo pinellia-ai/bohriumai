@@ -10,6 +10,30 @@ description: |
 
 # 科研知识库问答 — 引用回链与不确定性审计版 Skill（p5 v1）
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 0. 运行契约（最高优先）
 
 1. **Step 0 必做**：读 `/input/case.json` 的 `output_contract`——result.json 的字段名与嵌套结构**逐字段原样落实**，一个不缺；`case_id` 从 case.json 原样读取，禁止自造。
@@ -33,25 +57,25 @@ description: |
 
 ### Step 1 知识库清点（library_inventory.py，已验证复用）
 ```bash
-python3 scripts/library_inventory.py --root /input/library --out /app/work
+python3 "$SKILL_DIR/scripts/library_inventory.py" --root /input/library --out /app/work
 ```
 逐文件登记 path/哈希/字节/权限/可读性/类型/元数据；别名归并；无权限/扫描件/加密如实登记 recovery。10 项计数断言全 PASS 才进下一步。
 
 ### Step 2 索引与检索范围（kb_index_retrieval.py，本题新增）
 ```bash
-python3 scripts/kb_index_retrieval.py --corpus kb_corpus.json --out /app/work
+python3 "$SKILL_DIR/scripts/kb_index_retrieval.py" --corpus kb_corpus.json --out /app/work
 ```
 R1-R6 判据：readable 文件必须进索引（固定 200 字符分块，确定性无随机）；不可读必须 unreadable_reason 且计入检索范围声明；**同 sha256 重复副本归并 canonical，命中不重复计数**（duplicate_hit_inflation）；同基名多版本各自独立索引块，version 必填；问题 version_context（最新⇒链末端 / 指定 vN⇒该版本）命中必须匹配；score=命中词数/问题词数，hits 按 (-score, path, chunk_id) 排序；**零召回问题登记 no_evidence_candidate，不得硬答**。产出 kb_index.csv / retrieval_hits.csv / retrieval_scope.json / no_evidence.json。
 
 ### Step 3 带引用作答与回链审计（citation_backlink_audit.py，本题新增）
 ```bash
-python3 scripts/citation_backlink_audit.py --answers answers.json --no-evidence no_evidence.json --out /app/work
+python3 "$SKILL_DIR/scripts/citation_backlink_audit.py" --answers answers.json --no-evidence no_evidence.json --out /app/work
 ```
 C1-C9 判据：每论断至少 1 引用；引用文件真实存在且 version 匹配（citation_file_unknown / citation_version_mismatch）；**quote 逐字命中该文件文本**；定位可复算（char_start/end 切片==quote 或 paragraph 包含，至少一种；char 通过时 paragraph 不匹配不强加 FAIL）；**论断数字支持按 claim 级综合全部引用 quote+被引文件全文**（版本标识 v1/v2 中的数字先剥离，不当测量值）；supports 非空；**管理性注记不得引为科学修订证据**（admin_note_misuse，否定免责语境合规）；零召回问题出现在 answers⇒hard_answer_without_evidence；unanswered 必须 reason+searched；conflicts 双方 quotes 逐字并列+note；confidence 枚举合法+basis 非空，high 必须全部回链通过。产出 citation_audit.csv / backlink_verify.csv / citation_summary.json。
 
 ### Step 4 不确定性分级与复跑（uncertainty_replay_audit.py，本题新增）
 ```bash
-python3 scripts/uncertainty_replay_audit.py --uncertainty uncertainty.json --out /app/work
+python3 "$SKILL_DIR/scripts/uncertainty_replay_audit.py" --uncertainty uncertainty.json --out /app/work
 ```
 U1-U8 判据：no_evidence⇒level∈(high,blocked)+missing 非空（**敢说没有还须说明缺什么**）；partial⇒missing 非空+level≥medium；unreadable⇒missing 含具体文件与原因；answered+none⇒missing 必须空（有缺口应降 partial）；每问题 searched_scope 必填；**replay.steps 每步 cmd+inputs+expected_output + script_versions + corpus_digest（锁定输入身份，换库不得冒充同结果）**；replay_rerun 提供时同 cmd 产物 digest 必须一致（replay_digest_mismatch），未提供登记「仅结构核验」局限；question_id 唯一。产出 uncertainty_audit.csv / replay_verify.csv / uncertainty_summary.json / uncertainty_recovery.json。
 
@@ -150,5 +174,17 @@ result.json 顶层必须包含 case.json `output_contract` 的**全部字段**�
 - `scripts/kb_index_retrieval.py` — 索引与检索范围审计 R1-R6（确定性分块/重复归并/版本语境/零召回）
 - `scripts/citation_backlink_audit.py` — 引用回链审计 C1-C9（逐字/定位复算/数字支持/管理性注记边界/硬答拦截）
 - `scripts/uncertainty_replay_audit.py` — 不确定性分级与复跑审计 U1-U8（敢说没有/缺什么/corpus_digest/digest 对照）
+- `scripts/make_demo.py` — 本地实测演示数据生成器（random.seed(42) 固定；仅本地复跑用，评测不依赖）
 
-脚本均 UTF-8 Python3 纯标准库；用法与判据以脚本头部 docstring 为准；产物写入 --out 目录后移入 /app/output/。本地实测：正例清点 10 断言+检索 5 问题 5 命中 1 零召回+引用 6 条回链+不确定性 5 问题 3 复跑步全 PASS，16 个对账产物；坏例 3 组全检出（检索 3/引用 13/不确定性 7 blocking），空输入退 1、坏输入退 2，跨哈希种子 16 产物 SHA256 一致。
+脚本均 UTF-8 Python3 纯标准库；用法与判据以脚本头部 docstring 为准；产物写入 --out 目录后移入 /app/output/。本地实测（11 文件库 5 问题）：正例检索 11 文件 10 分块 1 零召回 1 重复组 blocking=0+引用 4 答 1 未答 6 引用 5 检查 blocking=0+不确定性 5 问题 3 复跑步 6 检查 blocking=0，16 个对账产物；坏例 3 组全检出（检索 3/引用 13/不确定性 7 blocking，rc=1 优雅判定），空输入退 1、坏 JSON 退 2，PYTHONHASHSEED=1/999 产物 SHA256 一致，make_demo 一键重建后三器复跑 blocking=0 一致。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。

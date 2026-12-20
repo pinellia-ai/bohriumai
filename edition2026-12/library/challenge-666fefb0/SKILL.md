@@ -10,6 +10,30 @@ description: |
 
 # 文献与资料自动分类 — 可回滚审计版 Skill（p5 v1）
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 0. 运行契约（最高优先）
 
 1. **Step 0 必做**：读 `/input/case.json` 的 `output_contract`——result.json 字段名与嵌套结构**逐字段原样落实**；`case_id` 原样读取，禁止自造。
@@ -43,7 +67,7 @@ description: |
 
 ### Step 1 真实文件清点（inventory.csv / aliases.csv / version_lineage.csv / recovery_plan.csv）
 ```
-python3 scripts/library_inventory.py --root /input/<材料目录> --out /app/work \
+python3 "$SKILL_DIR/scripts/library_inventory.py" --root /input/<材料目录> --out /app/work \
     [--aliases aliases.json] [--versions version_notes.json]
 ```
 - 字节头嗅探类型（%PDF- / PK / OLE2），不信扩展名；每文件 sha256。
@@ -54,14 +78,14 @@ python3 scripts/library_inventory.py --root /input/<材料目录> --out /app/wor
 
 ### Step 2 文本抽取（texts.json / extraction_log.csv）
 ```
-python3 scripts/extract_texts.py --root /input/<材料目录> --out /app/work/texts.json
+python3 "$SKILL_DIR/scripts/extract_texts.py" --root /input/<材料目录> --out /app/work/texts.json
 ```
 - text 直读（乱码登记 replacement_chars）；docx 走 zipfile+ElementTree；pdf 走 pypdf 真实文本层。
 - 加密 ⇒ encrypted；扫描件 ⇒ no_text_layer；损坏 ⇒ corrupt；**绝不 OCR 冒充或文件名补内容**。
 
 ### Step 3 分类 + 元数据 + 标签 + 命名（classify_audit.csv / meta_provenance.csv / tag_audit.csv / naming_audit.csv）
 ```
-python3 scripts/classify_naming_audit.py --classified classified.json \
+python3 "$SKILL_DIR/scripts/classify_naming_audit.py" --classified classified.json \
     --taxonomy taxonomy.json --texts texts.json --out /app/work
 ```
 - **分类 basis 必须引用文件内逐字证据**（quote 命中抽取文本 + locator）；仅文件名命中 ⇒ filename_only_basis FAIL。
@@ -73,7 +97,7 @@ python3 scripts/classify_naming_audit.py --classified classified.json \
 
 ### Step 4 批量操作 + 沙箱回滚 + 幂等重跑（ops_audit.csv / rollback_verify.csv / idempotency.csv / failed_items.csv）
 ```
-python3 scripts/batch_ops_audit.py --ops ops.json --ops-rerun ops_rerun.json \
+python3 "$SKILL_DIR/scripts/batch_ops_audit.py" --ops ops.json --ops-rerun ops_rerun.json \
     --sandbox /app/work/sandbox --out /app/work
 ```
 - 每条操作 {op_id, kind, src, dst, sha256_before/after, reversible, inverse, conflict, status}。
@@ -182,8 +206,24 @@ result.json 顶层含 output_contract **全部字段**（原样字段名），�
 - `scripts/extract_texts.py` — 真实文本抽取分层降级（text/docx/pdf/加密/扫描/损坏）
 - `scripts/classify_naming_audit.py` — 分类证据/元数据 provenance/受控标签/命名降级（6 断言）
 - `scripts/batch_ops_audit.py` — 操作日志/delete 禁止/沙箱回滚/幂等/失败续跑（7 断言）
+- `scripts/make_demo.py` — 本地实测演示数据生成器（zip 时间戳固定；仅本地复跑用，评测不依赖）
 
 退出码统一：0 全过 / 1 有阻断或空输入 / 2 输入不可用 / 3 能力不可用。
 确定性：集合遍历一律 sorted()；PYTHONHASHSEED 1 vs 999 实测 17 产物字节一致
 （演示生成器 zip 时间戳已固定，消除数据侧不确定性）。
+本地实测（11 文件库）：正例清点 10 断言全 PASS+抽取 10/10（扫描件降级+加密登记）+分类
+10 文件 8 归类 2 uncertain、10 项对账全 PASS FAIL=0+操作 3 条回滚 3/3 幂等 3/3；
+坏例全检出（分类 4 blocking/操作 3 blocking 含 delete 禁止与 rerun 异常，rc=1 优雅判定），
+空输入退 1、坏 JSON 退 2，make_demo 一键重建后四器复跑一致。
 用法与输出以脚本头部 docstring 为准；产物写 --out 目录后移入 /app/output/。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。

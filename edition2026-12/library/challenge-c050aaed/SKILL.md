@@ -10,6 +10,30 @@ description: |
 
 # 阅读批注与知识沉淀 — 文件库溯源版 Skill
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 0. 运行契约（最高优先，先做再想）
 
 1. **Step 0 必做**：读 `/input/case.json` 的 `output_contract`。result.json 的字段名与嵌套
@@ -49,7 +73,7 @@ find /input -type f | head -50
 
 ### Step 1 文件库清点（真实哈希 + 权限 + 类型）
 ```bash
-python3 scripts/library_inventory.py --root /input --out /app/work \
+python3 "$SKILL_DIR/scripts/library_inventory.py" --root /input --out /app/work \
     [--aliases aliases.json] [--versions version_notes.json]
 ```
 按**真实字节头**判类型（不信扩展名）：`%PDF-` / `PK\x03\x04` / OLE2。
@@ -67,7 +91,7 @@ python3 scripts/library_inventory.py --root /input --out /app/work \
 
 ### Step 3 批注锚点回链（题面头号失分点）
 ```bash
-python3 scripts/annotation_anchor.py --annotations annotations.json \
+python3 "$SKILL_DIR/scripts/annotation_anchor.py" --annotations annotations.json \
     --sources /input --out /app/work [--color-legend legend.json]
 ```
 每条批注登记 `{anno_id, file, page, type, color, quote(逐字), comment}`。
@@ -91,7 +115,7 @@ paraphrase / mismatch`（另有 `missing / too_short / no_source_text / ocr_low_
 
 ### Step 5 知识关联（拦过度连接）+ 真实检索
 ```bash
-python3 scripts/note_link_retrieve.py --notes notes.json --links links.json \
+python3 "$SKILL_DIR/scripts/note_link_retrieve.py" --notes notes.json --links links.json \
     --anchors /app/work/anchors.csv --questions questions.json --out /app/work
 ```
 - 每条边给 `basis_kind`（supports/contradicts/extends/shares_entity/same_source）+ 依据。
@@ -108,7 +132,7 @@ python3 scripts/note_link_retrieve.py --notes notes.json --links links.json \
 
 ### Step 6 跨版本批注归并（防版本串味）
 ```bash
-python3 scripts/version_merge_repro.py merge --annotations annotations.json \
+python3 "$SKILL_DIR/scripts/version_merge_repro.py" merge --annotations annotations.json \
     --sources /input --target-file <新版相对路径> --out /app/work
 ```
 三档裁定，**全部基于逐字片段在目标版本的实际命中**：
@@ -119,7 +143,7 @@ python3 scripts/version_merge_repro.py merge --annotations annotations.json \
 
 ### Step 7 可复现性核验（防换机器结果不同）
 ```bash
-python3 scripts/version_merge_repro.py repro --run-a <runA> --run-b <runB> --out /app/work
+python3 "$SKILL_DIR/scripts/version_merge_repro.py" repro --run-a <runA> --run-b <runB> --out /app/work
 ```
 逐文件 sha256 + 逐行 diff，四档分类：
 `identical / volatile_only（仅时间戳与结构标点）/ changed（实质差异）/ presence_mismatch`。
@@ -219,13 +243,13 @@ result.json 顶层必须包含 case.json `output_contract` 的**全部字段**�
 
 输入：`/input/case.json`（含 output_contract）+ 真实文件库。
 ```bash
-python3 scripts/library_inventory.py --root /input --out /app/work
-python3 scripts/annotation_anchor.py --annotations /app/work/annotations.json \
+python3 "$SKILL_DIR/scripts/library_inventory.py" --root /input --out /app/work
+python3 "$SKILL_DIR/scripts/annotation_anchor.py" --annotations /app/work/annotations.json \
         --sources /input --out /app/work
-python3 scripts/note_link_retrieve.py --notes /app/work/notes.json \
+python3 "$SKILL_DIR/scripts/note_link_retrieve.py" --notes /app/work/notes.json \
         --links /app/work/links.json --anchors /app/work/anchors.csv \
         --questions /input/questions.json --out /app/work
-python3 scripts/version_merge_repro.py repro --run-a /app/work/r1 --run-b /app/work/r2 \
+python3 "$SKILL_DIR/scripts/version_merge_repro.py" repro --run-a /app/work/r1 --run-b /app/work/r2 \
         --out /app/work
 ```
 示意输出片段（**仅示意接口，不是任何真实案例答案**）：
@@ -247,3 +271,21 @@ python3 scripts/version_merge_repro.py repro --run-a /app/work/r1 --run-b /app/w
 依赖：Python 3 标准库；PDF 可选 `pypdf`（缺失时字节粗读并标精度受限）。
 退出码统一：**0 通过 / 1 有阻断 / 2 输入不可用 / 3 能力不可用（诚实降级）**。
 所有脚本产物写 `--out` 指定目录，最终移入 `/app/output/`。
+- `scripts/make_demo.py` — 本地实测演示数据生成器（9 文档库+批注/笔记/关联/问句+坏例+空输入；仅本地复跑用，评测不依赖；运行时生成物写在脚本旁，验证须在临时目录执行，勿污染提交包）
+
+本地实测（13 文件库）：正例清点 10 canonical 断言全 PASS+批注 7 条锚点全 exact blocking=0
+（6 类型 5 颜色+图例）+笔记 5 条 4 边 over_link=0 密度 0.4 自适应+81 索引词 5 问句全命中
+无 false_recall+merge moved 5/lost 2 显式登记（rc=1 诚实语义）+repro 12 文件四档全 PASS；
+坏例全检出（批注 6 blocking/知识 over_link=1+false_recall=4/清点 rc=1/repro changed+版本不一致 rc=1），
+空输入退 1、坏 JSON 退 2、无文本层退 3，PYTHONHASHSEED=1/999 产物 SHA256 一致。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。

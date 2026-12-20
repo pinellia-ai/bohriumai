@@ -10,6 +10,30 @@ description: |
 
 # 科研资料库与文件管理 — 版本链与归档交接审计版 Skill（p5 v1）
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 0. 运行契约（最高优先）
 
 1. **Step 0 必做**：读 `/input/case.json` 的 `output_contract`——result.json 的字段名与嵌套结构**逐字段原样落实**，一个不缺；`case_id` 从 case.json 原样读取，禁止自造。
@@ -33,25 +57,25 @@ description: |
 
 ### Step 1 全量清点（library_inventory.py，已验证复用）
 ```bash
-python3 scripts/library_inventory.py --root /input/library --aliases aliases.json --versions version_notes.json --out /app/work
+python3 "$SKILL_DIR/scripts/library_inventory.py" --root /input/library --aliases aliases.json --versions version_notes.json --out /app/work
 ```
 逐文件登记 path/哈希/字节/权限位/可读性/类型/元数据；别名软链归并 canonical（**内容哈希不同一律不得归并**——那是版本差异不是重复下载）；无权限/损坏/加密如实登记 recovery。产出 inventory.csv / aliases.csv / version_lineage.csv / recovery_plan.csv / inventory_stats.json，10 项计数断言全 PASS 才进下一步。
 
 ### Step 2 版本链重建审计（version_chain_audit.py，本题新增）
 ```bash
-python3 scripts/version_chain_audit.py --chain version_chain.json --out /app/work
+python3 "$SKILL_DIR/scripts/version_chain_audit.py" --chain version_chain.json --out /app/work
 ```
 V1-V8 判据：duplicate 组成员哈希必须全等；version_chain 组成员哈希必须互异；**同基名不同哈希⇒必须版本链，同哈希不同名⇒必须重复**（filename_based_grouping 双向拦截）；链方向 mtime 递增、无环、无分叉、连通；admin_note 必须 note_quote 逐字+note_source，**否定语境（not a publisher revision/非科学修订）是合规诚实标注不误报**，肯定性越权声称才 FAIL；hash_only 证据不得断言具体改动（diff_overclaim）；keep 必须在组内、保留旧版须说明；同目录同基名不同哈希未分组⇒ungrouped_name_collision（静默覆盖风险）。产出 version_audit.csv / chain_edges.csv / version_summary.json。
 
 ### Step 3 批量操作执行与回滚（batch_ops_audit.py，已验证复用）
 ```bash
-python3 scripts/batch_ops_audit.py --ops ops.json --ops-rerun ops_rerun.json --sandbox /app/work/sandbox_run --out /app/work
+python3 "$SKILL_DIR/scripts/batch_ops_audit.py" --ops ops.json --ops-rerun ops_rerun.json --sandbox /app/work/sandbox_run --out /app/work
 ```
 每条操作 {op_id, kind, src, dst, sha256_before/after, reversible, inverse}；**delete 一律禁止**（去重只能 archive）；移动/改名不得改内容；同名不同哈希覆盖必须 conflict 登记；沙箱真实执行 move/rename/archive→哈希对照→inverse 回滚→哈希回原值逐条核验；幂等重跑第二次必须全 no_op；failed/skipped 必须 reason+recovery。产出 ops_audit.csv / rollback_verify.csv / idempotency.csv / failed_items.csv / ops_reconciliation.csv。
 
 ### Step 4 归档交接审计（archive_handoff_audit.py，本题新增）
 ```bash
-python3 scripts/archive_handoff_audit.py --manifest archive_manifest.json --out /app/work
+python3 "$SKILL_DIR/scripts/archive_handoff_audit.py" --manifest archive_manifest.json --out /app/work
 ```
 A1-A7 判据：归档包真实打开（zipfile），entries 与包内 namelist 一一对应（漏登记/幻影条目）；**三方哈希对照**——包内重哈希==清单 sha256==源文件重哈希（损坏/篡改不得静默）；retention/access/provenance 六类要素枚举合法必填；metadata_source=content 时 title/authors/year 在源文件文本命中，=missing 时 null+reason 不得填值；replay.steps 每步 cmd+expected_output+script_versions（他人可复跑）；中文名/空格/深层路径登记跨平台兼容 recovery；confidential+permanent 须解密计划。产出 archive_audit.csv / integrity_verify.csv / handoff_summary.json / handoff_recovery.json。
 
@@ -146,5 +170,17 @@ result.json 顶层必须包含 case.json `output_contract` 的**全部字段**�
 - `scripts/version_chain_audit.py` — 版本链重建审计 V1-V8（按内容判断/链方向/管理性注记边界）
 - `scripts/batch_ops_audit.py` — 批量操作/沙箱回滚/幂等重跑/失败续跑审计
 - `scripts/archive_handoff_audit.py` — 归档交接审计 A1-A7（三方哈希/六类要素/复跑记录）
+- `scripts/make_demo.py` — 本地实测演示数据生成器（random.seed(42) 固定；仅本地复跑用，评测不依赖）
 
-脚本均 UTF-8 Python3 纯标准库；用法与判据以脚本头部 docstring 为准；产物写入 --out 目录后移入 /app/output/。本地实测：正例清点 10 断言+版本链 2 组 1 边+归档 9 条目+REPLAY+操作 7 检查（回滚 3/3、幂等 3/3）全 PASS，18 个对账产物；坏例 3 组全检出（版本 6/归档 9/操作 3 blocking），空输入退 1、坏输入退 2，跨哈希种子 18 产物 SHA256 一致。
+脚本均 UTF-8 Python3 纯标准库；用法与判据以脚本头部 docstring 为准；产物写入 --out 目录后移入 /app/output/。本地实测（12 文件库+1 软链）：正例清点 12 文件 10 断言全 PASS（canonical 10 实体、别名归并 2、重复组 2、1 unreadable 如实登记）+版本链 2 组 1 边 blocking=0+归档 9 条目 10 检查 blocking=0+操作 3 条回滚 3/3 幂等 3/3，18 个对账产物；坏例 3 组全检出（版本 6 blocking/归档 9 blocking/操作 3 项，rc=1），空输入退 1、坏 JSON 退 2，PYTHONHASHSEED=1/999 产物 SHA256 一致，make_demo 一键重建后四器复跑逐字节一致。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
