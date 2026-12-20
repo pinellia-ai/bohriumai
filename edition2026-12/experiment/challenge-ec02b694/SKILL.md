@@ -9,6 +9,20 @@ description: |
 
 # Parameter Optimizer — 实验参数优化建议 Skill
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），**当前工作目录通常不是包目录**，
+相对路径会失败。先确定包根 `SKILL_DIR`（本 SKILL.md 所在目录）：
+
+```bash
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+```
+
+之后**所有脚本一律绝对路径调用**（包根与 scripts/ 下同名入口等价）：
+`python3 "$SKILL_DIR/scripts/<脚本名>.py"` ≡ `python3 "$SKILL_DIR/<脚本名>.py"`。本文档 `$SKILL_DIR` 均指包根。
+
 ## 1. 用途与适用范围
 
 在相互牵制的量之间给出可执行取舍：温度↑转化率好看但副产物/能耗↑；采样密结论稳但成本翻倍；单参数最优联合不可行。交付不是解释，是**开机方案**。
@@ -20,7 +34,7 @@ description: |
 | 组织方约束 | 落实动作 | 产物 |
 |---|---|---|
 | actual scientific sources | 每个参数的边界与响应关系带来源定位 | `param_bounds.csv` 的 `basis` 列 |
-| organizer prospective resource/price/booking contracts | **只读**解析单价与机时合同，成本从合同算 | `contracts_parsed.json` |
+| organizer prospective resource/price/booking contracts | **只读**解析单价与机时合同，成本从合同算 | `contracts.json`（case_extract 抽取） |
 | **3 versioned candidate plans per case** | 输出 P1 保守 / P2 基准 / P3 进取三套参数组合，各有域内合法取值与代价说明 | `candidates.csv` + `plan_P1/P2/P3.json` |
 | **finite parameter domains** | 域内**网格枚举**，域外组合直接排除并计数 | `grid_search.csv` |
 | real arithmetic and required validation | 试验点数、机时、试剂成本用脚本算；总计=明细和 | `cost_sheet.csv`、`reconciliation.csv` |
@@ -43,7 +57,8 @@ description: |
 
 ### Step 2 域内网格枚举与联合可行筛选（本期必需，脚本执行）
 - 每个关键参数：`{建议值, 浮动区间, 响应指标, 测量方法, 依据(文献[2]/SOP/预实验)}`。
-- **真实枚举**：`python3 scripts/grid_feasible.py domains.json constraints.json` → `grid_search.csv`，逐组合输出 `{combo_id, 各参数取值, in_domain, 逐条约束判定, joint_feasible, violated}`。
+- **先自动抽取域与约束（防手写抄错）**：`python3 "$SKILL_DIR/scripts/case_extract.py" --case /input/case.json --out-dir /app/work/` → `domains.json` / `constraints.json` / `contracts.json`（存在才写）+ `extract_report.json`（来源路径逐条登记）。抽取不到时 report 说明原因，须从材料/合同人工抽取并逐条登记 basis，**不得编造边界**。
+- **真实枚举**：`python3 "$SKILL_DIR/scripts/grid_feasible.py" /app/work/domains.json /app/work/constraints.json --out /app/output/grid_search.csv`，逐组合输出 `{combo_id, 各参数取值, in_domain, 逐条约束判定, joint_feasible, violated}`（`grid_summary.json` 落同一目录）。
   - `domains.json`：每参数 `{type: enum|range, values|min/max/step, unit}`。
   - `constraints.json`：联合约束列表，支持 `{"expr":"temp <= material_limit", "vars":{...}}` 与 `{"type":"linear","lhs":{"temp":1,"time":0.5},"op":"<=","rhs":60}` 两种写法；**约束必须来自材料或组织方合同，不自造**。
   - 网格规模超 5000 组时按 step 粗化并在 run_log 记明粗化口径与覆盖率，**不静默抽样冒充全枚举**。
@@ -62,10 +77,10 @@ description: |
 - **P2 基准**：在可行域内按判优标准取最优组合，试验点数按预算裁剪。
 - **P3 进取**：贴近约束边界取极值压缩成本/机时，**必须写明牺牲了什么裕度、触发回退的判据**。
 
-每套跑：
-- `python3 scripts/domain_check.py domains.json plan_P1.json plan_P2.json plan_P3.json` → `domain_check.csv`（0 未处置 FAIL）
-- `python3 scripts/plan_cost.py contracts.json plan_P*.json` → `cost_sheet.csv` / `schedule.csv` / `counts.json`
-- `python3 scripts/reconcile.py counts.json` → 断言成本总计=明细和
+每套跑（`--out-dir /app/output/` 统一落盘，产物路径确定）：
+- `python3 "$SKILL_DIR/scripts/domain_check.py" domains.json plan_P1.json plan_P2.json plan_P3.json --out-dir /app/output/` → `domain_check.csv`（0 未处置 FAIL）
+- `python3 "$SKILL_DIR/scripts/plan_cost.py" /app/work/contracts.json plan_P*.json --out-dir /app/output/` → `cost_sheet.csv` / `schedule.csv` / `counts.json`
+- `python3 "$SKILL_DIR/scripts/reconcile.py" /app/output/counts.json --out-dir /app/output/` → 断言成本总计=明细和；**无可核断言（EMPTY_INPUT）退 1 落 blocked 产物，不虚报通过**；v4 起落 `reconciliation.json`（checks/all_pass + 对账三件套 artifacts/sources/evidence）
 
 输出 `candidates.csv`：`{version, 各参数取值, 可行域位置(中心/边缘), 安全裕度, 试验点数, 机时, 成本, 预测响应(predicted_not_measured), 代价说明}`，给 `recommended_version` + 引用具体数字的依据。
 
@@ -113,27 +128,45 @@ description: |
 
 ## 6. 自查清单
 
-1. [ ] 关键参数+牵制关系识别？
-2. [ ] 建议值联合可行（越界组合未给出）？
-3. [ ] 搜索策略含成本与判优标准？
-4. [ ] 取舍利弊算清？
-5. [ ] result.json 含 output_contract 全部字段、case_id 原样？
-6. [ ] **grid_search.csv 真实枚举**？可行/总数计数写明？粗化已记口径？
-7. [ ] 三版候选都在域内（domain_check 0 未处置 FAIL）？
-8. [ ] 成本总计=明细和（reconcile PASS）？机时来自合同单价？
-9. [ ] 响应值标 `predicted_not_measured`，未冒充实测？
-10. [ ] recommended_version 依据引用具体数字？scenario_type 已声明？
+1. [ ] 契约：result.json 含 output_contract 全部字段、case_id 原样？scenario_type 已声明？
+2. [ ] 参数：关键参数+牵制关系识别？建议值联合可行（越界组合未给出）？
+3. [ ] 枚举：grid_search.csv 真实枚举？可行/总数计数写明？粗化已记口径？
+4. [ ] 方案：三版候选都在域内（domain_check 0 FAIL）？成本总计=明细和（reconcile PASS）？机时来自合同单价？
+5. [ ] 诚实：响应值标 `predicted_not_measured`？recommended_version 依据引用具体数字？产物落 `/app/output/`（--out-dir）？
+6. [ ] 对账：reconciliation.json 三件套在？search_strategy 含成本与判优？取舍利弊算清？
 
 ## 7. 效率约束
 
 预算 64 请求 / 900 秒。参数清单与牵制图先行；建议值逐条过约束脚本化；策略按预算裁剪。
 
+## 附：result.json 组装规范（评测对账抓手）
+
+**v4 对账三件套**：`reconcile.py` 落盘 `reconciliation.json`（checks/all_pass + `artifacts` 同目录产物
+绝对路径映射排除自身 + `sources`（输入 counts 与 artifacts 的 SHA256）+ `evidence`（checks/fails/empty_input））；
+`grid_feasible.py` 落盘 `grid_summary.json`（total/in_domain/joint_feasible/violation_counts 同源统计）。
+agent 组装 result.json 时：① 顶层合并 reconciliation.json 与 grid_summary.json 的对账字段；② status 与
+evidence 强一致（任何 FAIL/EMPTY_INPUT 存在时不得 success）；③ 产物一律 `/app/output/` 绝对路径
+（脚本统一 `--out-dir /app/output/`，不落工作目录）；④ 无 case.json 契约时按 §4 结构输出全部字段。
+数字来自真实运行产物，禁止手填。
+
 ## 附：运行时硬性契约（评分相关，逐条执行，优先级最高）
 
-1. **Step 0 必做——读 output_contract**：打开 `/input/case.json`，找到 `output_contract` 字段。它定义 result.json 必须包含的全部字段。**原样保留字段名与嵌套结构，逐字段落实**；contract 缺失时按本文件 §4 结构输出并在 uncertainty_notes 登记。
-2. **case_id**：从 `/input/case.json` 原样读取，禁止自造。
-3. **事实依据**：数据/配置/日志/文献是事实依据；不编造数据、运行结果、软件状态。
-4. **路径**：过程写 `/app/work/`；最终产物写 `/app/output/`（数据/图/代码文件 + result.json）。
-5. **尽早落盘**：先写最小可用 result.json 再增强；中断时已落盘内容诚实合法（status=partial）。
-6. **可追溯**：保留原始值、规则、结果、图表/代码和质量检查；每条结论带来源定位。
-7. **交付物自检**：SKILL.md + README.md 一致，不一致以本节契约为准。
+1. **Step 0 必做——读 output_contract**：`/input/case.json` 的 `output_contract` 定义 result.json 全部字段，**原样保留字段名与嵌套结构逐字段落实**；缺失时按 §4 输出并在 uncertainty_notes 登记。**case_id** 原样读取禁止自造。
+2. **事实依据**：数据/配置/日志/文献是事实依据；不编造数据、运行结果、软件状态。
+3. **路径与落盘**：过程写 `/app/work/`；最终产物写 `/app/output/`；先落最小 result.json（partial）再增强，中断时已落盘内容诚实合法。
+4. **可追溯**：保留原始值、规则、结果与质量检查；每条结论带来源定位。SKILL.md+README.md 一致，不一致以本节契约为准。
+
+## 演示材料复现（scripts/make_demo.py，自造样例）
+
+```bash
+python3 "$SKILL_DIR/scripts/make_demo.py"   # domains/constraints/plan_P3/contract.json 生成到当前目录
+mkdir -p out
+python3 "$SKILL_DIR/scripts/grid_feasible.py" domains.json constraints.json --out out/grid_search.csv
+python3 "$SKILL_DIR/scripts/domain_check.py" domains_flat.json plan_P3.json   # 顶层即域键
+python3 "$SKILL_DIR/scripts/plan_cost.py" contract.json plan_P3.json
+python3 "$SKILL_DIR/scripts/reconcile.py" counts.json
+```
+
+实测（SUBMISSION「好效果」数字来源）：648 组合（6×6×6×3）→ joint_feasible=270，
+违反计数 C2×324 / C1×108；domain_check 检出 P3 temp=60>45 → 回退 45.0；
+reconcile ALL PASS，篡改 total 退 1。材料为自造样例，非官方基准。

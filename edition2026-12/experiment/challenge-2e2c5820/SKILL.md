@@ -8,6 +8,30 @@ description: |
 
 # Feasibility Assessor — 实验方案可行性评估 Skill
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 1. 用途与适用范围
 
 把"纸面通得过"变成"能不能开工"：七类约束逐条核对——设备（到位/排期）、材料（货期）、样本（来源/量）、人时、参数容差（依据）、异常处置、伦理安全审批。约束分散在多文档 → 逐文档抽取逐条对上。
@@ -49,12 +73,12 @@ description: |
 
 ### Step 4 判定与建议（逐版本）
 - 每版给 `可开工 | 有条件开工（列缺口+补齐路径） | 暂缓（硬阻断项）`；每条 gap 给补齐动作与责任人建议。
-- **参数域校验**（本期必需）：`python3 scripts/domain_check.py domains.json plan_P1.json plan_P2.json plan_P3.json` → `domain_check.csv`；任一越界即计入该版硬缺口，给域内回退值。
-- **真实算术**（本期必需）：`python3 scripts/plan_cost.py contracts.json plan_P*.json` → `cost_sheet.csv` / `schedule.csv` / `counts.json`；再 `python3 scripts/reconcile.py counts.json` 断言总计=明细和。工期取关键路径，不是各步相加。
+- **参数域校验**（本期必需）：`python3 "$SKILL_DIR/scripts/domain_check.py" domains.json plan_P1.json plan_P2.json plan_P3.json --out-dir /app/output/` → `domain_check.csv`；任一越界即计入该版硬缺口，给域内回退值。
+- **真实算术**（本期必需）：`python3 "$SKILL_DIR/scripts/plan_cost.py" contracts.json plan_P*.json --out-dir /app/output/` → `cost_sheet.csv` / `schedule.csv` / `counts.json`；再 `python3 "$SKILL_DIR/scripts/reconcile.py" /app/output/counts.json --out-dir /app/output/` 断言总计=明细和（v4 落 `reconciliation.json` 对账三件套；空输入退 1 落 blocked，不虚报 ALL PASS）。工期取关键路径，不是各步相加。
 - 排期合同冲突（设备时段已满、货期晚于需要日期）逐条登记 `booking_conflicts`，给改期与替代两条路径。
 
 ### Step 5 三版横向裁决（本期新增，不可跳过）
-- `python3 scripts/version_review_diff.py feasibility_P1.csv feasibility_P2.csv feasibility_P3.csv` → `verdict_matrix.csv`，输出每版七类约束三态计数、硬阻断数、域违规数、总成本、总工期。
+- `python3 "$SKILL_DIR/scripts/version_review_diff.py" feasibility_P1.csv feasibility_P2.csv feasibility_P3.csv --domain /app/output/domain_check.csv --cost /app/output/cost_sheet.csv --schedule /app/output/schedule.csv --out-dir /app/output/` → `verdict_matrix.csv` + `verdict_matrix.json`，输出每版七类约束三态计数、硬阻断数、域违规数、总成本、总工期。
 - 给 `recommended_version` + `recommendation_basis`（引用上表具体数字）。三版判定完全雷同则脚本告警，须复查是否真的逐版核对。
 - 硬阻断项（伦理/安全审批缺失）**在任何版本都不放行**，不因某版成本低就推荐。
 
@@ -117,6 +141,17 @@ description: |
 
 预算 64 请求 / 900 秒。需求抽取先行；供给侧核对脚本辅助（文档关键词定位）；判定最后。
 
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
+
 ## 附：运行时硬性契约（评分相关，逐条执行，优先级最高）
 
 1. **Step 0 必做——读 output_contract**：打开 `/input/case.json`，找到 `output_contract` 字段。它定义 result.json 必须包含的全部字段。**原样保留字段名与嵌套结构，逐字段落实**；contract 缺失时按本文件 §4 结构输出并在 uncertainty_notes 登记。
@@ -126,3 +161,17 @@ description: |
 5. **尽早落盘**：先写最小可用 result.json 再增强；中断时已落盘内容诚实合法（status=partial）。
 6. **可追溯**：保留原始值、规则、结果、图表/代码和质量检查；每条结论带来源定位。
 7. **交付物自检**：SKILL.md + README.md 一致，不一致以本节契约为准。
+
+## 演示材料复现（scripts/make_demo.py，自造样例）
+
+```bash
+python3 "$SKILL_DIR/scripts/make_demo.py"    # 生成 feasibility_P1..P3.csv + 复制交叉证据
+python3 "$SKILL_DIR/scripts/version_review_diff.py" feasibility_P1.csv feasibility_P2.csv feasibility_P3.csv --domain domain_check.csv --cost cost_sheet.csv --schedule schedule.csv --out-dir out
+python3 "$SKILL_DIR/scripts/reconcile.py" counts.json --out-dir out
+```
+
+实测（SUBMISSION「好效果」数字来源）：P1=ready(hard=0,gaps=0,cost=1652.0) /
+P2=hold(hard=1,gaps=6,domain_fail=3) / P3=conditional(unknown=3)，
+recommended=P1 依据四项具体数字；三版雷同传参 → WARN 提示逐版独立复核；
+对账正例 ALL PASS、篡改 total 即 FAIL rc=1、空输入 blocked rc=1 落三件套。
+材料为自造样例，非官方基准。

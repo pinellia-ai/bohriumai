@@ -11,6 +11,30 @@ description: |
 
 # Experiment Plan Versions — 实验方案生成与优化
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 0. 运行契约（最高优先，先做再想）
 
 1. **Step 0**：`ls /input/` → 读 `/input/case.json`。取出 `output_contract`，**result.json 的字段名与嵌套结构逐字段原样落实，一个不缺**；`case_id` 原样复制，禁止自造。contract 缺字段时按 §5 结构补齐并在 `uncertainty_notes` 登记。
@@ -74,12 +98,19 @@ description: |
 每版写 `change_from_prev`（改了哪些要素、为什么、影响哪些下游表）。`plan_diff.csv` 由 `scripts/plan_diff.py` 真实生成，逐要素列出 P1/P2/P3 取值与差异标记。
 
 ### Step 4 参数域校验 → `domain_check.csv`（必需校验，不可跳过）
-运行 `scripts/domain_check.py plans/*.json <domains.json>`：逐参数输出 `{version, step, param, value, domain, in_domain(PASS/FAIL), fallback}`。
+```bash
+python3 "$SKILL_DIR/scripts/domain_check.py" domains.json plans/P1.json plans/P2.json plans/P3.json --out-dir /app/output/
+```
+逐参数输出 `{version, step, param, value, domain, in_domain(PASS/FAIL), fallback}`。
 **任一 FAIL 必须修**：回退到域内最近合法值并记入 `change_log`；无法回退则该版本标 `invalid`，不得作为推荐方案。
 
 ### Step 5 真实算术：成本与排期 → `cost_sheet.csv` `schedule.csv`
-运行 `scripts/plan_cost.py`：
-- 成本：逐行 `{version, step, item, qty, unit, unit_price, source_ref, line_cost}`；`line_cost = qty × unit_price` 由脚本算，末行给 version 小计与总计；**总计 = 各行之和**由 `reconcile.py` 断言。
+```bash
+python3 "$SKILL_DIR/scripts/plan_cost.py" contracts.json plans/P1.json plans/P2.json plans/P3.json --out-dir /app/output/
+python3 "$SKILL_DIR/scripts/plan_diff.py" plans/P1.json plans/P2.json plans/P3.json --out-dir /app/output/
+python3 "$SKILL_DIR/scripts/reconcile.py" /app/output/counts.json --out-dir /app/output/
+```
+- 成本：逐行 `{version, step, item, qty, unit, unit_price, source_ref, line_cost}`；`line_cost = qty × unit_price` 由脚本算，末行给 version 小计与总计；**总计 = 各行之和**由 `reconcile.py` 断言（v4 落 `reconciliation.json` 对账三件套：artifacts/sources/evidence；空输入退 1 落 blocked，不虚报 ALL PASS）。
 - 排期：按 `depends` 与 `parallel_group` 做拓扑排序算关键路径，输出 `{version, step, start_h, end_h, on_critical_path}`；总工期 = 关键路径长度，不是各步时长简单相加。
 - 样本量：给计算口径（效应量/α/power 或组织方给定规则），写进 `sample_size_basis`；无依据则标 assumption，不假装有功效分析。
 - 排期合同冲突（设备时段已满/时间窗与样本量冲突）→ 登记 `booking_conflicts`，给改期或替代设备两条路径。
@@ -180,9 +211,36 @@ result.json 顶层必须含 case.json `output_contract` 的**全部字段（原�
 
 | 脚本 | 用法 | 产物 |
 |---|---|---|
-| `domain_check.py` | `python3 scripts/domain_check.py domains.json plans/P1.json plans/P2.json plans/P3.json` | `domain_check.csv` |
-| `plan_cost.py` | `python3 scripts/plan_cost.py contracts.json plans/P1.json …` | `cost_sheet.csv`、`schedule.csv` |
-| `plan_diff.py` | `python3 scripts/plan_diff.py plans/P1.json plans/P2.json plans/P3.json` | `plan_diff.csv` |
-| `reconcile.py` | `python3 scripts/reconcile.py counts.json` | `reconciliation.csv`（全 PASS 退出 0） |
+| `domain_check.py` | `python3 "$SKILL_DIR/scripts/domain_check.py" domains.json plans/P1.json plans/P2.json plans/P3.json --out-dir DIR` | `domain_check.csv` |
+| `plan_cost.py` | `python3 "$SKILL_DIR/scripts/plan_cost.py" contracts.json plans/P1.json … --out-dir DIR` | `cost_sheet.csv`、`schedule.csv`、`counts.json` |
+| `plan_diff.py` | `python3 "$SKILL_DIR/scripts/plan_diff.py" plans/P1.json plans/P2.json plans/P3.json --out-dir DIR` | `plan_diff.csv` |
+| `reconcile.py` | `python3 "$SKILL_DIR/scripts/reconcile.py" counts.json --out-dir DIR` | `reconciliation.csv` + `reconciliation.json`（全 PASS 退出 0；空输入退 1 落 blocked） |
 
-脚本产物写入当前工作目录后移入 `/app/output/`。用法与字段以脚本头部 docstring 为准。
+产物一律 `--out-dir /app/output/` 确定性落盘（缺省当前目录向后兼容）。用法与字段以脚本头部 docstring 为准。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
+
+## 演示材料复现（make_demo.py，自造样例）
+
+```bash
+python3 "$SKILL_DIR/scripts/make_demo.py"   # 生成 contract/domains/plan_P1..P3.json
+python3 "$SKILL_DIR/scripts/domain_check.py" domains.json plan_P1.json plan_P2.json plan_P3.json --out-dir out
+python3 "$SKILL_DIR/scripts/plan_cost.py" contract.json plan_P1.json plan_P2.json plan_P3.json --out-dir out
+python3 "$SKILL_DIR/scripts/plan_diff.py" plan_P1.json plan_P2.json plan_P3.json --out-dir out
+python3 "$SKILL_DIR/scripts/reconcile.py" counts.json --out-dir out
+```
+
+实测（SUBMISSION「好效果」数字来源）：域校验 12 参数 3 FAIL 全检出并给回退值
+（65C→42 / 96h→72 / "C"→A）；成本 P1=1652.0 / P2=310.0 / P3=0.0，
+GRAND_TOTAL=1962.0，合同外试剂 MISSING_PRICE 显式登记；对账正例 ALL PASS
+（4 checks）、篡改 total 即 1 FAIL rc=1；P3 引用 step99 → unknown_dep 登记
+不崩。材料为自造样例，非官方基准。

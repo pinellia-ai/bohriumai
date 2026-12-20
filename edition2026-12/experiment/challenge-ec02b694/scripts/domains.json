@@ -1,0 +1,30 @@
+{
+ "temp": {
+  "type": "range",
+  "min": 20,
+  "max": 45,
+  "step": 5,
+  "unit": "degC"
+ },
+ "ph": {
+  "type": "range",
+  "min": 5.0,
+  "max": 7.5,
+  "step": 0.5,
+  "unit": ""
+ },
+ "rpm": {
+  "type": "range",
+  "min": 100,
+  "max": 350,
+  "step": 50,
+  "unit": "rpm"
+ },
+ "hours": {
+  "type": "range",
+  "min": 4,
+  "max": 12,
+  "step": 4,
+  "unit": "h"
+ }
+}

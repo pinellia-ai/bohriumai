@@ -1,0 +1,26 @@
+{
+ "constants": {
+  "reactor_vol_L": 2.0,
+  "batch_size": 12
+ },
+ "constraints": [
+  {
+   "id": "C1",
+   "type": "expr",
+   "expr": "temp <= 40",
+   "basis": "材料耐温 40degC"
+  },
+  {
+   "id": "C2",
+   "type": "expr",
+   "expr": "ph >= 6.0 and ph <= 7.0",
+   "basis": "SOP 有效 pH 窗口"
+  },
+  {
+   "id": "C3",
+   "type": "expr",
+   "expr": "hours * batch_size <= 144",
+   "basis": "周机时预算 144 人时"
+  }
+ ]
+}

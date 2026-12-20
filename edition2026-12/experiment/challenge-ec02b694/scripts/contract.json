@@ -1,0 +1,15 @@
+{
+ "currency": "CNY",
+ "prices": {
+  "medium": {
+   "unit_price": 45.0,
+   "unit": "L",
+   "source_ref": "contract#prices/medium"
+  },
+  "kit": {
+   "unit_price": 300.0,
+   "unit": "kit",
+   "source_ref": "contract#prices/kit"
+  }
+ }
+}

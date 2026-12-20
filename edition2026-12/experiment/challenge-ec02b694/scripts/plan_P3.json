@@ -1,0 +1,24 @@
+{
+ "version": "P3",
+ "steps": [
+  {
+   "n": 1,
+   "action": "预实验",
+   "hours": 4.0,
+   "depends": [],
+   "params": [
+    {
+     "name": "temp",
+     "value": 60,
+     "domain_ref": "temp"
+    },
+    {
+     "name": "ph",
+     "value": 6.5,
+     "domain_ref": "ph"
+    }
+   ],
+   "reagents": []
+  }
+ ]
+}
