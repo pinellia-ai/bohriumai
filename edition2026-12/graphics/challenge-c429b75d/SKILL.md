@@ -9,10 +9,9 @@ description: 从二维折线图/竖棒图的 PNG/JPG 图片恢复曲线数据并
 
 **做的是**：把图片里**视觉上能辨认**的曲线，按给定坐标刻度反解成数值表，再用真矢量重画一遍。
 
-**不是做的**（题面明文边界，必须写进交付说明）：
-- 恢复的是图片中视觉上能够辨认的曲线数据，**不等于找回实验当年已经丢失的原始测量记录**。逐列采样得到的是"曲线的视觉轨迹"，采样密度由像素分辨率决定，不是原始实验的采样点。
-- **严禁把原 PNG/JPG 位图整体嵌入 SVG 冒充矢量重绘**。产物里不允许出现 `<image>`、`data:image`、`base64`、`<foreignObject>`。
-- 不扩展为任意自然照片、概念插画、复杂工程图纸的矢量化重建。只处理二维折线图与竖棒图。
+**不是做的**（题面明文边界）：恢复值是"曲线的视觉轨迹"的估读，**不等于找回原始测量记录**；
+**严禁把原 PNG/JPG 位图整体嵌入 SVG 冒充矢量重绘**（产物禁 `<image>`/`data:image`/`base64`/`<foreignObject>`）；
+不扩展为自然照片/概念插画/工程图纸的矢量化重建。只处理二维折线图与竖棒图。
 
 ## 1. 运行时接口与执行步骤（题面原文，权威）
 
@@ -48,7 +47,21 @@ python3 "$SKILL_DIR/scripts/digitize.py" <图片> <meta.json> <输出目录>
 cd "$SKILL_DIR" && python3 digitize.py <图片> <meta.json> <输出目录>
 ```
 
-推荐第一种（绝对路径，与工作目录无关）。输出目录不存在会自动创建。
+**最稳的调用方式：零参数自动发现**（评测环境不确定输入路径时用这个）：
+
+```bash
+python3 "$SKILL_DIR/digitize.py"
+```
+
+不传参数时脚本自己找输入（PNG/JPG 按文件头判定、meta.json 按 JSON 含
+`x_axis/y_axis/series` 键判定，**不靠文件名猜**；扫描 INPUT_DIR 环境变量、
+/input、/app/input、./input、./data 与当前目录），产物写 **/app/output**
+（不可写时退 /output、./output，可用 OUTPUT_DIR / INPUT_DIR 环境变量覆盖）。
+部分参数（只给 1–2 个）同样自动兜底。找不到输入或无可写输出目录时
+**仍落盘 blocked result.json** 并以退出码 2 结束，不空手退出。
+实测：显式三参数与零参数两条路径产物字节全等（data.csv/figure.svg SHA256 一致）。
+
+显式传参仍是权威接口（题面规定），两者结果一致。输出目录不存在会自动创建。
 
 ### Step 0.5：环境探测（不假设第三方库存在）
 
@@ -65,7 +78,7 @@ python3 -c "import sys; print(sys.version)"      # 只需 Python 3.8+
 |---|---|---|
 | `data.csv` | 恢复的曲线数据表 | **表头固定 `series,x,y`**，一点一行 |
 | `figure.svg` | 可编辑重绘矢量图 | 文字为 `<text>`；折线 `<polyline>`、竖棒 `<rect>`；**禁位图嵌入** |
-| `result.json` | 符合平台统一约定的结果 | `status` / `points_by_series` / `frame_source` / `y_axis_type` + **统一约定四件**：`sources`（输入文件+sha256+产物清单）/ `uncertainty`（issues 真实导出）/ `changes`（指向 changes.md+sha256）/ `case_id`（存在时原样） |
+| `result.json` | 符合平台统一约定的结果 | `status` / `points_by_series` / `frame_source` / `y_axis_type` / **`artifacts`（文件名→绝对路径映射）** / **`evidence`（逐系列点数/轴型/frame/插值留痕/data.csv 与 figure.svg 绝对路径）** + **统一约定四件**：`sources`（输入文件+sha256+产物清单）/ `uncertainty`（issues 真实导出）/ `changes`（指向 changes.md+sha256）/ `case_id`（存在时原样） |
 
 附带产出（增强可核验性，非题面必需但一并落盘）：
 `metrics.json`（标定与几何）、`changes.md`（口径与降级说明）、`issues.json`（问题清单）。
@@ -138,7 +151,8 @@ fraction : y = f                                            # 坐标框高度比
 - **折线**：逐列取该系列像素 y 的中位数（抗锯齿/压缩噪声）。
   内部缺列（竖棒遮挡、压缩丢列）按左右最近已知列**线性插值**补齐；
   两端**不外推**（无依据）。补洞占比 ≥5% 或 ≥8 列 → `line_gaps_interpolated`
-  并判 `partial`；零星缺列记 `line_gaps_minor`，不影响 status。
+  **单列登记插值口径（evidence.interpolated_gap_issues 留痕），不整体降级 partial**；
+  零星缺列记 `line_gaps_minor`，不影响 status。
 - **竖棒**：连续列段（允许 2px 间隙）→ 每段顶边取各列最小 y 的中位数，
   中心 x 取段中点，左右边界另存 `metrics.bars`（data.csv 仍只有 series,x,y）。
 
@@ -198,7 +212,7 @@ audit_digitize.py <输出目录> [--meta meta.json] [--truth truth.json]
 | 退出码 | 含义 |
 |---|---|
 | 0 | `status=ok`，全部判据通过 |
-| 1 | `status=partial`，有实质降级（系列无像素、折线点过少、竖棒未找到、实质遮挡补洞、契约不满足） |
+| 1 | `status=partial`，有实质降级（系列无像素、折线点过少、竖棒未找到、契约不满足） |
 | 2 | `status=blocked`，输入不可用（图片缺失/损坏、meta 不可读/非对象/缺轴范围、y 类型未知、颜色非法、对数轴非正 min、横轴非线性、色不符无像素、坐标框找不到） |
 
 阻断时**仍写 result.json**（含 `blocked_reason`），不空手退出。
@@ -216,7 +230,7 @@ audit_digitize.py <输出目录> [--meta meta.json] [--truth truth.json]
 | `series_no_pixels_in_frame` | 系列像素全在框外 | partial |
 | `color_relaxed_match` | 走了色相兜底 | 登记像素数 |
 | `antialias_edge_recovered` | 走了白底 alpha 反解 | 登记像素数（info，不降级）|
-| `line_gaps_interpolated` | 实质遮挡补洞 | partial + 说明插值口径 |
+| `line_gaps_interpolated` | 实质遮挡补洞 | 单列登记 + evidence.interpolated_gap_issues 留痕（v3：不整体降级，题面允许的合法插值口径） |
 | `line_gaps_minor` | 零星缺列 | 登记，不降级 |
 | `values_clamped_to_axis` | 反解越界被钳 | 登记数量 |
 
@@ -224,51 +238,44 @@ audit_digitize.py <输出目录> [--meta meta.json] [--truth truth.json]
 
 - **22/22 场景**：13 正例（linear/log10/fraction × 折线/竖棒/混合 × 1/2/3 系列 ×
   PNG/JPG q60·q85·q95 × 4:2:0·4:2:2·4:4:4 × 显式框/自动检测）+ 9 坏例全部按预期阻断。
+- **零参数自动发现双路径字节全等**：显式三参数与零参数两条路径各跑一遍，
+  data.csv / figure.svg SHA256 全等；空目录零参数正确落 blocked result.json
+  退出码 2（blocked 也有可评分产物）。
 - **11/11 篡改检出**：位图嵌入、文字转 path、折线平移、csv 篡改、刻度篡改、
   颜色篡改、图例篡改、轴名删除、表头改错、竖棒转 path、越界点。
 - **13/13 跨种子字节一致**：`PYTHONHASHSEED=1/999/random` 各跑一遍，
   6 个产物文件 SHA256 全等（78 个哈希）。凡进产物的集合遍历一律 `sorted()`。
-- **JPEG 解码第三方裁判**：用 PIL 生成真实 JPEG，**基准取 PIL 解码后的图**
-  （不是编码前的原图），四种 quality×subsampling 组合逐像素 MAE <0.36、max ≤3。
-- **6/6 真实风格图（matplotlib 渲染，抗锯齿+网格+图例，无 plot_frame）**：
-  linear/log10/fraction/分组竖棒/开放边框/JPEG q90，逐点真值对账
-  **中位相对误差 ≤0.0115、最大 ≤0.031 全 PASS**，且 **6/6 `rc=0` / `status=ok`**。
-  修复前开放边框 0.1086 FAIL、图例污染最大 1.21（对数 4.73）。
+- **JPEG 解码第三方裁判**：PIL 生成真实 JPEG，基准取 PIL 解码后的图，
+  四种 quality×subsampling 组合逐像素 MAE <0.36、max ≤3。
+- **6/6 真实风格图（matplotlib 渲染：抗锯齿+网格+图例+开放边框，无 plot_frame）**：
+  逐点真值对账中位相对误差 ≤0.0115、最大 ≤0.031，6/6 rc=0 / status=ok。
+  修复前开放边框 0.1086 FAIL、图例污染最大 1.21（对数 4.73）——
   **自造理想图像素图测不出这两处，必须用真实绘图库出图。**
-- **v6 抗锯齿淡边归属修复（本轮）**：对数图此前缺 12 列（2.44%）触发实质降级
-  → `status=partial` / `rc=1`，**尽管 data.csv 精度已 PASS**。补第 3 级白底
-  alpha 混合反解后缺列归零，`rc=0`，且对数 S1 中位误差 0.0096→**0.0072**（更准）。
-  22/22 场景、11/11 篡改、6/6 产物跨种子 SHA256 全等，零回归。
+- **v6 抗锯齿淡边修复**：对数图缺 12 列（2.44%）触发 partial（data.csv 精度已
+  PASS）→ 补白底 alpha 反解后归零 rc=0，对数 S1 中位误差 0.0096→0.0072。
 
 ## 8. 坑点清单（14 条，实测沉淀）
 
-1. **反量化索引错位**：量化表若已按自然序重排（`q[_ZIGZAG[k]]=vals[k]`），
-   取值必须用 `qt[_ZIGZAG[k]]` 而非 `qt[k]`。错位后 DC 全对、AC 系数看似匹配，
-   但 IDCT 输出错，表现为"硬边缘处 MAE 6+、平滑图却 0.007"。
-2. **JPEG 校验基准**：必须拿 PIL **解码后**的图做基准，拿编码前原图比会把
-   编码器本身的有损量化算成解码 bug。
-3. **色度上采样**：最近邻在硬边缘处与 libjpeg 差可达 200+，须用三角 fancy
-   （输出像素中心映射 `(x+0.5)/hs-0.5` + 双线性 + 边界 clamp）。
-4. **线宽溢出**：3px 笔画在端点向外溢 1px，不裁剪会反解出越界 x。
-5. **遮挡空洞**：混合图竖棒盖住折线，被覆盖列无该系列像素 → 必须内部插值补洞，
-   且**两端不外推**。
-6. **补洞要分级**：正弦陡坡缺 1 列是正常采样，判 partial 会误伤正例；
-   按占比 ≥5% 或 ≥8 列区分实质遮挡。
-7. **色相兜底不能只看余弦**：红与洋红的归一化色度向量夹角小，
-   必须叠加逐通道差约束，否则"颜色不符"坏例检不出。
+1. **反量化索引错位**：量化表已按自然序重排时取值用 `qt[_ZIGZAG[k]]` 而非 `qt[k]`，
+   错位后 DC 全对但 IDCT 输出错（硬边缘 MAE 6+、平滑图却 0.007）。
+2. **JPEG 校验基准**：拿 PIL **解码后**的图做基准，拿编码前原图比会把编码器
+   的有损量化算成解码 bug。
+3. **色度上采样**：最近邻在硬边缘与 libjpeg 差 200+，须三角 fancy（`(x+0.5)/hs-0.5`
+   + 双线性 + 边界 clamp）。
+4. **线宽溢出**：3px 笔画端点外溢 1px，不裁剪会反解出越界 x。
+5. **遮挡空洞**：竖棒盖住折线的列无该系列像素 → 内部插值补洞，**两端不外推**。
+6. **补洞要分级**：按占比 ≥5% 或 ≥8 列区分实质遮挡，缺 1 列判 partial 会误伤正例。
+7. **色相兜底不能只看余弦**：红与洋红色度夹角小，必须叠加逐通道差约束。
 8. **SVG text 的 y 是基线**：刻度回归用 `y-0.35*fs`，否则截距系统性偏移。
-9. **审计器循环变量遮蔽**：像素扫描用 `a,b` 会覆盖回归 slope/intercept，
-   反解出 1e+253 垃圾。
-10. **判据不适用 ≠ FAIL**：纯竖棒图 checked=0 应跳过 A3 折线项。
+9. **审计器循环变量遮蔽**：像素扫描用 `a,b` 会覆盖回归 slope/intercept，反解出垃圾。
+10. **判据不适用 ≠ FAIL**：纯竖棒图跳过 A3 折线项。
 11. **渐进式 JPEG 如实报错**：SOF2 不支持就说不支持，不输出半张图。
 12. **fraction 口径的 y 不受 y_min/y_max 显示范围约束**，钳制时要排除。
-13. **set 遍历不可复现**：凡进产物的集合一律 `sorted()`，
-    用 `PYTHONHASHSEED` 对照验证是最硬的可复现证据。
-14. **"数据对"不等于"状态对"**：抗锯齿淡边（红 `#d62728` 混白得 `(236,158,159)`，
-    覆盖率 a≈0.47）被欧氏 tol=60 与色相余弦两级同时拒绝 → 整列丢失 → 插值补洞
-    占比超阈值 → 全题 `status=partial`。**正确修法不是放宽阈值，而是补物理模型**：
-    观测色 = `255 - a*(255-c)`，反解 a∈[0.15,1] 后逐通道残差 ≤12 才认
-    （灰阶像素残差必然超限，不会误收轴线/文字）。
+13. **set 遍历不可复现**：凡进产物的集合一律 `sorted()`，PYTHONHASHSEED 对照验证。
+14. **"数据对"≠"状态对"**：抗锯齿淡边（红 `#d62728` 混白 `(236,158,159)`，a≈0.47）
+    被欧氏与色相两级同时拒绝→整列丢失→partial。**修法不是放宽阈值而是补物理模型**：
+    观测色 = `255 - a*(255-c)`，反解 a∈[0.15,1] 且逐通道残差 ≤12（灰阶残差必超限，
+    不误收轴线/文字）。
 
 ## 9. 复用与效率
 

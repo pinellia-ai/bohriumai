@@ -1,4 +1,4 @@
-# SUBMISSION
+# SUBMISSION｜科研图文字定点修正与中英双语排版（G04）
 
 ## 好任务
 
@@ -108,7 +108,13 @@ Step 0.5 探测工具链（含 tesseract 语言包实测），随后给出核心
 中文标签一律靠输入 bbox 定位；双语版本需人工确认两行都在，该项标 `pass=null`
 而非声称通过；术语文本全部来自输入或确认词表，未自行翻译。
 
-## 本轮实测踩到的坑（已全部修复，写入 SKILL.md）
+**v3 双语机器核验（本轮实测）**：`language_version` 双语判据从"标 `pass=null`
+待人工确认"升级为**逐标签机器核验**——贴字 `lines` 必须同时含 CJK 行与非
+CJK 行（`per_label` 留痕：VEGF → cjk_lines=2 / non_cjk_lines=1）。9 项自检
+全部可复算（N/A 从 1 降到 0），正例 8/8 PASS，独立审计器 AUDIT PASS
+（pixel_verified=True）。
+
+### 本轮实测踩到的坑（已全部修复，写入 SKILL.md，归入「好效果」块）
 
 1. 粗 bbox 按矩形整块擦除**切断连接箭头**，而原判据照样通过 → 另立非文字图元判据。
 2. 按粗 bbox 高度估字号得**巨字**（65px vs 原 20px）→ 改用旧文字二分反标定。

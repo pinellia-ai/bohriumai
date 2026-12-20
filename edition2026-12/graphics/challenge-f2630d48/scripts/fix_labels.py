@@ -1422,8 +1422,30 @@ def main():
         elif lang == 'en' and has_cjk(txt):
             lang_bad.append(r['id'])
     if lang == 'bilingual':
-        add('language_version', lang, {'bilingual_labels': n_app}, None,
-            note='双语版本需逐标签人工确认两行都在；此处不声称自动通过')
+        # 机器核验双语：逐条已应用标签的 lines 拼回后必须**同时含 CJK 行与非 CJK 行**
+        # （题面评分维度②「语言版本是否符合要求」直接可复算，不再留人工确认豁免）。
+        bi_bad, bi_detail = [], {}
+        for r in applied:
+            if not r.get('applied') or r.get('mode') != 'replace':
+                continue
+            lines = [ln for ln in (r.get('lines') or []) if ln]
+            has_zh = any(has_cjk(ln) for ln in lines)
+            has_en = any(not has_cjk(ln) for ln in lines)
+            bi_detail[r['id']] = {'cjk_lines': sum(1 for ln in lines if has_cjk(ln)),
+                                  'non_cjk_lines': sum(1 for ln in lines
+                                                       if not has_cjk(ln))}
+            if not (has_zh and has_en):
+                bi_bad.append(r['id'])
+        bi_replaceable = [r for r in applied if r.get('applied')
+                          and r.get('mode') == 'replace']
+        add('language_version', 'bilingual',
+            {'bilingual_labels': len(bi_replaceable),
+             'missing_either_language': bi_bad,
+             'per_label': bi_detail},
+            (not bi_replaceable or not bi_bad),
+            note='逐标签核验 lines 同时含 CJK 行与非 CJK 行（机器可复算，'
+                 '不再留人工确认豁免）；无可核验 replace 标签时不判失败，'
+                 '由 edits_applied 兜底')
     else:
         add('language_version', lang, {'mismatched': lang_bad}, not lang_bad,
             note='zh 要求含 CJK 字符、en 要求不含；不擅自改语言版本')

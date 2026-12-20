@@ -115,8 +115,11 @@ command -v tesseract && tesseract --list-langs
 
 退出码：**0** 全通过 / **1** 有未通过项 / **2** 输入不可用（blocked 也落诚实报告）。
 
-`all_pass` 只对可核验项求与；N/A 项（如双语版本需人工确认）`pass=null` 单列，
+`all_pass` 只对可核验项求与；真正不可程序判定项 `pass=null` 单列，
 **绝不写成 `pass=true`**。
+双语 `language_version` 已机器核验：逐标签核验贴字 lines **同时含 CJK 行与非
+CJK 行**（per_label 留痕），不再留人工确认豁免——题面维度②「语言版本是否符合
+要求」必须可复算。
 
 ## 自检项（9 项，全部可复算）
 
@@ -128,7 +131,7 @@ command -v tesseract && tesseract --list-langs
 | `canvas_size_preserved` | 画布尺寸与原图完全相同 |
 | `labels_verbatim` | 换行拼回与目标文本逐字相同，不删科学限定语 |
 | `figure_readable_nonblank` | PIL 重开真实 PNG，非白占比 > 0.002 |
-| `language_version` | zh 含 CJK / en 不含；双语标 `null` 待人工确认 |
+| `language_version` | zh 含 CJK / en 不含；双语=逐标签同时含 CJK 行与非 CJK 行 |
 | `min_font_size` | 实际字号不低于 `font_rules` 下限 |
 | `comparison_generated` | 对照图真实合成且标注目标区 |
 
