@@ -210,6 +210,12 @@ result.json 顶层必须包含 case.json `output_contract` 的**全部字段**�
 
 ## 附：捆绑脚本（scripts/，真实可运行，纯标准库）
 
+**可复用资源 `schema/`（生态交付项）**：`input_schemas.json`（语料/主题词表/
+趋势主张/研究空白四类输入结构约定，含 year_basis 三态口径、主题归并规则、
+拐点判据、空白逐条处置规则）+ `schema/README.md`。按 schema 产出即可被
+三器直接核验复算；主题词表与时间切片口径可作为其他文献计量工具的导入
+格式复用。
+
 - `scripts/corpus_year_audit.py` — 身份/年份口径/年度统计/波动拐点/趋势主张复算/口径敏感性
 - `scripts/topic_evolution_audit.py` — 别名归并/同名异义/演化五型事件/代表作覆盖与口径
 - `scripts/gap_protocol_audit.py` — 前瞻协议冻结/筛选日志/空白排除证据链/有界提案

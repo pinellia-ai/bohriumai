@@ -149,7 +149,7 @@ def main():
             oid = o.get('op_id', '')
             src = os.path.join(a.sandbox, o.get('src', '').lstrip('/'))
             dst = os.path.join(a.sandbox, o.get('dst', '').lstrip('/'))
-            inv = o.get('inverse', {})
+            inv = o.get('inverse') or {}
             issues = []
             if not os.path.isfile(src):
                 issues.append('sandbox_src_missing')

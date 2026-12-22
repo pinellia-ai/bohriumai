@@ -1,0 +1,35 @@
+{
+  "$id": "note-schema-v1",
+  "title": "阅读批注知识沉淀 — 笔记结构化 Schema（可复用资源）",
+  "description": "批注抽取→笔记结构化→知识关联→检索入库的统一数据结构。任何人/Agent 按此 schema 产出即可被 annotation_anchor.py / note_link_retrieve.py / version_merge_repro.py 直接核验与入库。",
+  "annotation_types_enum": ["highlight", "underline", "strikeout", "margin_note", "handwritten", "web_clip", "free_text", "sticky_note"],
+  "note": {
+    "required": ["kid", "support_anno_ids", "tags", "quote"],
+    "slots": {
+      "kid": "笔记唯一编号 K##",
+      "question": "这条批注回答/追问的科学问题（自有内容≥30%）",
+      "method": "方法层面的可复用要点（自有内容≥30%）",
+      "conclusion": "独立于引文的判词——照抄原文=套壳，判 degraded 阻断",
+      "reusable": "可复用结论/参数/阈值（自有内容≥30%）",
+      "doubt": "存疑点与待核事项（可空）"
+    },
+    "at_least_one_slot": true,
+    "support_anno_ids": "至少 1 个非 blocking 锚点 id",
+    "self_content_ratio_min": 0.30,
+    "external": "材料外联想必须标 external=true + external_reason，不入库为事实"
+  },
+  "link": {
+    "required": ["src_kid", "dst_kid", "basis_kind", "basis_evidence"],
+    "basis_kind_enum": ["supports", "contradicts", "extends", "shares_entity", "same_source"],
+    "shares_entity_rule": "≥2 个非停用共享实体；停用域含路径碎片（papers/pdf/notes）与英文虚词",
+    "entity_grounding": "声明的共享实体必须在两端实体域（正文+标签+来源+引文）真实出现"
+  },
+  "anchor": {
+    "verdict_enum": ["exact", "whitespace", "cross_page", "truncated", "wrong_page", "missing", "ocr_shift"],
+    "blocking_verdicts": ["wrong_page", "truncated", "missing"],
+    "quote_min_len": 8,
+    "cross_page_rule": "跨页引用逐页登记 page_span"
+  },
+  "color_semantics": "颜色含义只在图例给出时解释；无图例=no_legend；图例中无定义=unmapped",
+  "version_merge": "跨版本批注迁移按 (页锚点+引文相似度+类型) 三元组对齐，冲突双列不择一"
+}

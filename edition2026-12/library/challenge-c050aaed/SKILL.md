@@ -108,6 +108,7 @@ paraphrase / mismatch`（另有 `missing / too_short / no_source_text / ocr_low_
 
 ### Step 4 笔记结构化（防退化为摘抄）
 每条笔记 `{kid, question|method|conclusion|reusable|doubt, support_anno_ids, tags, quote}`。
+（完整 schema 见包内 `schema/note_schema.json` 可复用资源，字段约定与判定规则一致。）
 - 必须有 schema 槽位 **且** 至少一个支撑 anno_id，该锚点在 Step 3 中**非 blocking**。
 - **判词必须独立于引文**：某槽位有 ≥30% 自有内容（不在引文里）才算真判断。
   把原文照抄进 `conclusion` 槽只是套 schema 壳，仍判 `degraded` 阻断。
@@ -260,6 +261,12 @@ python3 "$SKILL_DIR/scripts/version_merge_repro.py" repro --run-a /app/work/r1 -
 ```
 
 ## 附：捆绑脚本（scripts/，纯标准库为主，真实可运行）
+
+**可复用资源 `schema/`（生态交付项）**：`note_schema.json`（笔记结构化统一
+schema：批注类型 8 类受控枚举/笔记槽位与判词独立性判据/关联五类依据与
+过度连接拦截/七级锚点判定与 blocking 判据）+ `schema/README.md`（四类
+对象字段约定说明）。按 schema 产出的 notes.json / links.json / anchors.csv
+可被本包三器直接核验入库，也可作为其他文献管理工具的导入格式复用。
 
 | 脚本 | 作用 | 关键产物 |
 |---|---|---|

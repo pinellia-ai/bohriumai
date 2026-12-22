@@ -1,0 +1,42 @@
+{
+  "$id": "frontier-analysis-input-schemas-v1",
+  "title": "研究前沿与趋势分析 — 四类输入数据 Schema（可复用资源）",
+  "description": "语料清点/年度趋势/主题演化/研究空白四段流水线的输入数据结构约定。按此 schema 产出即可被三器脚本直接核验复算，也可作为其他文献计量工具的导入格式。",
+  "corpus": {
+    "record_fields": {
+      "record_id": "唯一编号 R##，重复阻断",
+      "source_id": "来源编号 S##（9 来源/10 记录为修订口径，实际以案例为准）",
+      "title": "文献题名",
+      "year": "发表年（整数）",
+      "year_basis": "online | print | preprint 三态必填——年度统计按 basis 分层复算",
+      "topics": ["主题标签列表，与 topics.json 的 canonical/aliases 对齐"],
+      "text": "摘要或正文摘录（证据回链用）",
+      "locator": "页码/段落/DOI 等定位"
+    },
+    "blocking": ["record_id 重复", "source_id 缺失", "年份非法"]
+  },
+  "topics": {
+    "canonical": [{"topic_id": "T##", "label": "规范主题名"}],
+    "aliases": [{"alias": "别名", "topic_id": "归属主题"}],
+    "rules": ["一词映射两主题=别名冲突阻断", "同名异义必须 homonyms 显式拆分", "surface 不得同时是单一别名"]
+  },
+  "trend_claims": {
+    "claim_fields": {
+      "claim_id": "C##",
+      "direction": "rising | falling | flat | emerging（emerging 要求起点为 0）",
+      "topic_id": "关联主题",
+      "window": ["起年", "止年——两端计数必须能在 yearly 表复算"],
+      "basis": "all | online | print | preprint（no_preprint 主张自动做口径敏感性对比）"
+    },
+    "inflection_rule": "单年跳变 ≥ max(2, 0.5×前值) 只是候选，次年同向延续才标 inflection_candidate；年份不连续不判拐点"
+  },
+  "gaps": {
+    "gap_fields": {
+      "gap_id": "G##",
+      "scope": {"sources": "来源集合", "time_window": "时间窗", "query": "检索词"},
+      "exclusion_criteria": "排除条件（可复现）",
+      "per_record_disposition": "范围内每条记录 support 或 excluded_records+理由——漏一条即 FAIL"
+    },
+    "rule": "『没检索到』不能冒充空白：空白主张必须由范围内的逐条处置支撑"
+  }
+}
