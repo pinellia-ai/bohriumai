@@ -11,6 +11,30 @@ description: |
 
 # Aggregate Table Cleaning Fault Audit — 科研数据清洗与处理 Skill
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 0. 运行时硬性契约（评分相关，优先级最高，逐条执行）
 
 1. **Step 0 必做——读 output_contract**：打开 `/input/case.json`，找到 `output_contract` 字段。它定义 result.json 必须包含的全部字段。**原样保留字段名与嵌套结构，逐字段落实**；contract 缺失时按本文件 §5 结构输出并在 uncertainty_notes 登记。
@@ -49,7 +73,7 @@ description: |
 ### Step 1 故障清点 — `scripts/fault_inventory_audit.py`（F1–F8）
 
 ```bash
-python3 scripts/fault_inventory_audit.py --case /input/case.json \
+python3 "$SKILL_DIR/scripts/fault_inventory_audit.py" --case /input/case.json \
   --faults /app/work/fault_log.json --out /app/output/
 ```
 
@@ -65,7 +89,7 @@ python3 scripts/fault_inventory_audit.py --case /input/case.json \
 ### Step 2 规则化清洗 — `scripts/cleaning_transform_audit.py`（C1–C9）
 
 ```bash
-python3 scripts/cleaning_transform_audit.py --case /input/case.json \
+python3 "$SKILL_DIR/scripts/cleaning_transform_audit.py" --case /input/case.json \
   --faults /app/work/fault_log.json --transforms /app/work/transform_log.json \
   --out /app/output/
 ```
@@ -83,7 +107,7 @@ python3 scripts/cleaning_transform_audit.py --case /input/case.json \
 ### Step 3 质量报告对账 — `scripts/quality_report_reconcile_audit.py`（Q1–Q8）
 
 ```bash
-python3 scripts/quality_report_reconcile_audit.py --case /input/case.json \
+python3 "$SKILL_DIR/scripts/quality_report_reconcile_audit.py" --case /input/case.json \
   --faults /app/work/fault_log.json --transforms /app/work/transform_log.json \
   --report /app/work/quality_report.json --out /app/output/
 ```
@@ -104,6 +128,18 @@ python3 scripts/quality_report_reconcile_audit.py --case /input/case.json \
 1. Step 0 读契约与输入（§0/§2），落盘最小 result.json（partial）。
 2. 原始快照+digest；读字典/工单，推导字段级处置规则（每条规则编号 R##，依据=工单条款或字典登记）。
 3. 逐单元格故障清点 → 写 fault_log.json（fault_id/row/field/kind/original_raw/action/workorder_rule）→ 跑 Step 1 审计，阻断项修复后重跑。
+   **fault_log.json schema（实测踩过的坑，字段缺失=BLOCK）**：
+   ```json
+   {"faults": [{"fault_id": "F1", "kind": "missing_sentinel", "row": 2, "field": "value",
+                "original_raw": "-999", "action": "keep_flag",
+                "workorder_rule": "W1: missing_sentinel→keep_flag 不填补"}],
+    "count": 1, "count_by_kind": {"missing_sentinel": 1}}
+   ```
+   - `original_raw` 必填（缺=fault_original_raw_missing BLOCK）；哨兵值必须已在
+     字典 `missing_sentinels` 登记（否则 sentinel_not_in_dictionary BLOCK）；
+     `row` 用源表的 **row_id**；重复 `fault_id`、幻影登记（源格无异常）、
+     重抽发现未登记三类全部 BLOCK；`count`/`count_by_kind` 与 faults 实际
+     数量不符即 BLOCK（自报对账）。
 4. 按工单执行清洗 → 写 transform_log.json（含 cleaned_rows）→ 跑 Step 2 审计。缺失哨兵 keep_flag 保留原值加标记列；编码修复留前后值；单位换算留因子与 round-trip；QC 越界 qc_flag 不删不改。
 5. 生成质量报告 quality_report.json（全部数字来自脚本重算，不手数）→ 跑 Step 3 对账。
 6. 汇总 result.json（§5），status 按三器结果诚实定级；uncertainty_notes 登记人工确认项与口径边界。
@@ -181,3 +217,14 @@ python3 scripts/quality_report_reconcile_audit.py --case /input/case.json \
 - QC 越界值保留原值+标记，真实性（真实高值 vs 转录错误）须人工对照原表复核，本 Skill 不裁决。
 - 对账基准=源表+日志（隐藏 provenance 支持评分），不存在 quality-gold.md，不声称金标准对账。
 - 演示数据为模拟转录，非真实发表数据；正式运行以 /input/case.json 为准。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。

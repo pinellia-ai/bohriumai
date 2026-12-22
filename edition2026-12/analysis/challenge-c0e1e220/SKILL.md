@@ -11,6 +11,30 @@ description: |
 
 # 统计分析与结果解读 — 出处与复算审计版 Skill（p5 v1）
 
+## 运行时第一步：定位 Skill 包（**必做，否则脚本调用必然 FileNotFound**）
+
+Skill 包被安装到独立目录（例如 `/skills/weekly-skill`），
+**当前工作目录通常不是包目录**，因此直接写 scripts/xxx.py 这样的相对路径会失败。
+
+先确定包根 `SKILL_DIR` = 本 SKILL.md 所在目录：
+
+```bash
+# 按序查找包根（含本 SKILL.md 与 scripts/ 的目录）
+for d in . ./skill ./skills/* /skills/weekly-skill ..; do
+  [ -f "$d/SKILL.md" ] && SKILL_DIR="$(cd "$d" && pwd)" && break
+done
+echo "$SKILL_DIR"
+```
+
+之后**所有脚本一律用绝对路径调用**（包根与 scripts/ 下都有同名入口，二者等价）：
+
+```bash
+python3 "$SKILL_DIR/scripts/<脚本名>.py" <参数...>
+python3 "$SKILL_DIR/<脚本名>.py" <参数...>      # 等价
+```
+
+本文档后续示例中的 `$SKILL_DIR` 均指上面确定的包根。
+
 ## 0. 运行契约（最高优先）
 
 1. **Step 0 必做**：读 `/input/case.json` 的 `output_contract`——result.json 字段名与嵌套结构**逐字段原样落实**；`case_id` 原样读取，禁止自造。
@@ -45,7 +69,7 @@ description: |
 
 ### Step 1 数据身份与字段口径（dataset_identity.csv / schema_check.csv / cleaning_reconciliation.csv）
 ```
-python3 scripts/dataset_provenance_audit.py --manifest manifest.json --db-dir /input --out /app/work
+python3 "$SKILL_DIR/scripts/dataset_provenance_audit.py" --manifest manifest.json --db-dir /input --out /app/work
 ```
 - 行数身份：actual == expected（1030/150/178）；SQLite 用 `sqlite3` 只读连接 `SELECT COUNT(*)` 真实计数。
 - 出处 attribution：source 必填；Iris 须显式 bezdek 变体；正则拦截 "Lin approved"。
@@ -58,7 +82,7 @@ python3 scripts/dataset_provenance_audit.py --manifest manifest.json --db-dir /i
 
 ### Step 3 检验选择与设计匹配（test_selection.csv）
 ```
-python3 scripts/stats_method_audit.py --analysis analysis.json --out /app/work
+python3 "$SKILL_DIR/scripts/stats_method_audit.py" --analysis analysis.json --out /app/work
 ```
 - **groups>=3 用 two-sample t ⇒ FAIL**（须 ANOVA/Kruskal）；配对数据用独立样本检验 ⇒ FAIL；分类结果用连续检验 ⇒ FAIL。
 - **小样本(n<30)非正态用参数检验 ⇒ FAIL**（须非参数替代）；大样本非正态用参数 ⇒ recovery 注明中心极限定理可辩护。
@@ -76,9 +100,15 @@ python3 scripts/stats_method_audit.py --analysis analysis.json --out /app/work
 
 ### Step 6 独立复算（descriptive_recompute.csv / test_recompute.csv）
 ```
-python3 scripts/recompute_verify.py --db data.db --table T --group-col species \
+python3 "$SKILL_DIR/scripts/recompute_verify.py" --db data.db --table T --group-col species \
     --value-col petal_length --reported reported.json --out /app/work
 ```
+- **reported.json schema（字段名错=全 FAIL，实测踩过的坑）**：
+  `descriptive` 是**以组名为键的对象**（非数组）：
+  `{"descriptive": {"<组名>": {"n":..,"mean":..,"std":..,"median":..,"min":..,"max":..}},
+    "tests": [{"test_id":..,"kind":"welch_t|anova_f","groups":[..],"reported_stat":..,"reported_effect":..}]}`
+  缺任一统计量（如只报 mean 不报 std/median/min/max）⇒ `descriptive_not_reported` FAIL——
+  效应量与不确定度必报判据在复算层的落点。
 - **纯标准库 statistics + sqlite3 + csv 独立重算**（无需 scipy）：n/mean/std/median/min/max；
   Welch t（含 Welch–Satterthwaite df）；单因素 ANOVA F（组间/组内均方）；Cohen's d（合并标准差）。
 - 重算值与自报偏差 >1e-6 相对 ⇒ FAIL；缺失值不当 0（跳过 NA/空）。
@@ -187,3 +217,14 @@ result.json 顶层含 output_contract **全部字段**（原样字段名），�
 退出码统一：0 全过 / 1 有阻断或空输入 / 2 输入不可用 / 3 能力不可用。
 确定性：集合遍历一律 sorted()；演示 random.seed(42) 固定；PYTHONHASHSEED 1 vs 999 实测 14 产物字节一致。
 用法与输出以脚本头部 docstring 为准；产物写 --out 目录后移入 /app/output/。
+
+## 附：result.json 组装规范（评测对账抓手，agent 组装时逐条执行）
+
+1. **artifacts（顶层必含）**：文件名 → 产物**绝对路径**的映射（如 `{"figure_audit.csv": "/app/output/figure_audit.csv"}`）。
+   逐个 `os.path.isfile` 自查后写入，缺的文件不进映射（诚实登记，不写假路径）。
+2. **evidence（顶层必含）**：与产物同源的关键统计摘要（各审计器的 summary 数字、counts、判级分布），
+   让评测方不看文件也能对账；数字必须来自真实运行产物，禁止手填。
+3. **status 与 evidence 强一致**：任何 FAIL/blocking/未通过核对项存在时，status 不得为 success/ok。
+4. **sources.artifacts 排除 result.json 自身**：防上一轮残留哈希自回收污染。
+5. **路径纪律**：产物落 `/app/output/`（或契约 output_root），result.json 中一律给绝对路径；
+   无 case.json 契约时按本文件 §输出契约 的结构输出全部字段。
