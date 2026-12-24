@@ -1,4 +1,4 @@
-# SUBMISSION｜科研图文字定点修正与中英双语排版（G04）
+# SUBMISSION
 
 ## 好任务
 
@@ -88,6 +88,8 @@ Step 0.5 探测工具链（含 tesseract 语言包实测），随后给出核心
 | C 跨 `PYTHONHASHSEED=1 vs 999` | **17/17** PNG/JSON/对照图/MD **四件字节全等** |
 | D 文字逐字 / 字号下限 / 语言版本 | **17/17** 全通过 |
 | 独立审计器（16 类审计码） | 正例**零误报（17/17）**；**18 项篡改全检出**；边界 **3/3** |
+| 无 edits.json 兜底（task.md 提取修正项） | `"MAPs" 改为 "MMPs"` / `MAPs→MMPs` / `删除"…"` 三类**全识别**；无修正指令仍 blocked |
+| 产物目录隔离 | 自动发现**排除** `output/` 子目录，上一轮合成产物不污染下一轮输入 |
 
 **关键量化改善**（同一粗框场景，修前 → 修后）：
 
@@ -106,15 +108,10 @@ Step 0.5 探测工具链（含 tesseract 语言包实测），随后给出核心
 **诚实性声明**：未在 Photoshop / Illustrator 中打开验证；
 本机 tesseract 只有 `eng/osd/snum`，**无中文语言包**，未做中文 OCR，
 中文标签一律靠输入 bbox 定位；双语版本需人工确认两行都在，该项标 `pass=null`
-而非声称通过；术语文本全部来自输入或确认词表，未自行翻译。
+而非声称通过；术语文本全部来自输入或确认词表，未自行翻译；
+task.md 兜底合成只识别**字面引用文本的确定性改法**，识别不了时如实 blocked（不猜、不译）。
 
-**v3 双语机器核验（本轮实测）**：`language_version` 双语判据从"标 `pass=null`
-待人工确认"升级为**逐标签机器核验**——贴字 `lines` 必须同时含 CJK 行与非
-CJK 行（`per_label` 留痕：VEGF → cjk_lines=2 / non_cjk_lines=1）。9 项自检
-全部可复算（N/A 从 1 降到 0），正例 8/8 PASS，独立审计器 AUDIT PASS
-（pixel_verified=True）。
-
-### 本轮实测踩到的坑（已全部修复，写入 SKILL.md，归入「好效果」块）
+## 本轮实测踩到的坑（已全部修复，写入 SKILL.md）
 
 1. 粗 bbox 按矩形整块擦除**切断连接箭头**，而原判据照样通过 → 另立非文字图元判据。
 2. 按粗 bbox 高度估字号得**巨字**（65px vs 原 20px）→ 改用旧文字二分反标定。
@@ -127,3 +124,7 @@ CJK 行（`per_label` 留痕：VEGF → cjk_lines=2 / non_cjk_lines=1）。9 项
 8. `no_edits_parsed` 盖掉 `edit_new_text_missing` → 缺翻译检查**前置**。
 9. 审计器遇非 PNG **崩栈**，rc=1 是程序异常而非审计结论 → 早返回 + 顶层兜底。
 10. 向下扩展用整块 `rectangle` 会抹掉扩展区既有图元 → 改逐像素只擦纯背景。
+11. 评测 `/input` 常**没有独立 edits.json**（修正指令藏在 task.md）→ 只认 JSON 会
+    直接 blocked 归零 → 加「读 task.md 提取 old→new 合成 edits.json」前置 Step +
+    脚本确定性兜底（`extract_edits_from_task`），三类改法全识别、识别不了仍 blocked。
+12. 兜底合成的 edits.json 落在 output 会被下一轮 discover 误当输入 → 自动发现**排除 output 目录**。

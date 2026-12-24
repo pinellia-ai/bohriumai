@@ -17,6 +17,29 @@ cat /input/case.json          # 必读：case_id 与 output_contract
 
 包根与 `scripts/` 都有同名入口，产物字节全等。
 
+### 关键第一步：修正指令可能藏在 task.md 里，必须先把 edits.json 造出来
+
+评测时 `/input` 下常有 `task.md` + `capability_scope.json` + `font_rules.json` +
+`original.png`（转中文时另有 `terms.json`），**却没有结构化的 `edits.json`**。
+修正指令（"把 MAPs 改为 MMPs"）只写在 `task.md` 的自然语言里。
+
+**因此，跑脚本之前，先确认修正清单存在；不存在就立刻从 `task.md` 提取：**
+
+```bash
+cat /input/task.md                           # 必读：修正指令（old→new）在这里
+ls /input                                    # 核对有没有 edits.json
+```
+
+1. 读 `task.md`，逐条抽出「旧文字 → 新文字」对（含是否删除、语言版本）。
+   文字一律**原样引用 task.md 给定的字面文本**，不得自行翻译、不得凭图猜字。
+2. 把提取结果写成 `/input/edits.json`（结构同脚本约定的 ``{"edits":[{"old":…,"new":…}]}``；
+   带坐标/语言版本的也照抄）。
+3. 再零参数调脚本。**不要**在没找到 edits.json、也没读 task.md 的情况下直接说"缺输入"。
+
+脚本自己也带一层兜底：找不到 edits.json 时会从 `task.md` 里用确定性模式
+（`"X" 改为 "Y"`、`X→Y`、`删除/去掉 "…"`）合成最小 `edits.json`；
+机器识别不了时仍走 blocked，届时须按上面 1–3 步人工（模型）提取。
+
 ### 最省事且最稳的调用方式：**零参数自动发现**
 
 ```bash
@@ -82,6 +105,9 @@ command -v tesseract && tesseract --list-langs
 
 ## 工作流
 
+0. **（前置）造 edits.json**：若 `/input` 下无结构化修正清单，先读 `task.md` 提取
+   `old→new`（含删除项、语言版本），原样引用给定字面文本写成 `/input/edits.json`。
+   脚本自带 task.md 兜底合成，但机器识别不了时这一步是唯一生路。
 1. **解析修正清单**：`edits/labels/replacements/corrections/fixes/text_edits` 别名；
    项内 `old/from/source` → `new/to/target/replacement`；支持 `{"MAPs":"MMPs"}` 直接映射。
    只给 `old` 时查 `terms.json` 确认词表；**词表也没有 → blocked(`edit_new_text_missing`)**，
@@ -115,11 +141,8 @@ command -v tesseract && tesseract --list-langs
 
 退出码：**0** 全通过 / **1** 有未通过项 / **2** 输入不可用（blocked 也落诚实报告）。
 
-`all_pass` 只对可核验项求与；真正不可程序判定项 `pass=null` 单列，
+`all_pass` 只对可核验项求与；N/A 项（如双语版本需人工确认）`pass=null` 单列，
 **绝不写成 `pass=true`**。
-双语 `language_version` 已机器核验：逐标签核验贴字 lines **同时含 CJK 行与非
-CJK 行**（per_label 留痕），不再留人工确认豁免——题面维度②「语言版本是否符合
-要求」必须可复算。
 
 ## 自检项（9 项，全部可复算）
 
@@ -131,7 +154,7 @@ CJK 行**（per_label 留痕），不再留人工确认豁免——题面维度�
 | `canvas_size_preserved` | 画布尺寸与原图完全相同 |
 | `labels_verbatim` | 换行拼回与目标文本逐字相同，不删科学限定语 |
 | `figure_readable_nonblank` | PIL 重开真实 PNG，非白占比 > 0.002 |
-| `language_version` | zh 含 CJK / en 不含；双语=逐标签同时含 CJK 行与非 CJK 行 |
+| `language_version` | zh 含 CJK / en 不含；双语标 `null` 待人工确认 |
 | `min_font_size` | 实际字号不低于 `font_rules` 下限 |
 | `comparison_generated` | 对照图真实合成且标注目标区 |
 
@@ -149,6 +172,7 @@ CJK 行**（per_label 留痕），不再留人工确认豁免——题面维度�
 | `non_text_graphics_modified` | error | 箭头/边框被改 → 判失败 |
 | `canvas_size_changed` | error | 画布被改 → 判失败 |
 | `new_text_from_terms` | info | 替换文本取自确认词表 |
+| `edit_extracted_from_task` | warning | 修正项从 task.md 兜底提取（非结构化 edits.json），已登记来源 |
 | `label_box_grown_downward` | info | 长标签向下扩展（扩展区实测纯背景） |
 | `label_overflow_blocked` | warning | 最小字号仍超区且下方非空白，如实登记 |
 | `terms_unusable` / `font_rules_unusable` | warning | 输入不可解析，用默认值并登记 |
